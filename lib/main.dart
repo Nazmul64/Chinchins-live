@@ -14,6 +14,7 @@ import 'features/auth/screens/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLogger.navigatorKey = ChinchinsLiveApp.navigatorKey;
 
   // ⚡ Initialize Foreground Task & CallKit for background VPS calling
   ForegroundTaskService.init();
