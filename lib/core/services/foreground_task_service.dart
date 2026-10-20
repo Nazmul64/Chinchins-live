@@ -63,8 +63,11 @@ class ForegroundTaskService {
         return;
       }
 
+      // Idle mode: only keep the signaling connection alive. Android 14+
+      // refuses microphone/camera types unless the app is in a call.
       await FlutterForegroundTask.startService(
         serviceId: 256,
+        serviceTypes: const [ForegroundServiceTypes.remoteMessaging],
         notificationTitle: 'Chinchins Live Active',
         notificationText: 'Connected to VPS calling & messaging server',
         callback: startForegroundCallback,
@@ -73,6 +76,40 @@ class ForegroundTaskService {
     } catch (e) {
       debugPrint('[ForegroundTaskService] startService error: $e');
     }
+  }
+
+  /// Switch the service to microphone (+camera) type while a call is running,
+  /// so Android keeps the call's audio/video alive when the app is minimized
+  /// or the screen turns off. Call after camera/mic permissions are granted.
+  static Future<void> enterCallMode({bool isVideo = true}) async {
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.stopService();
+      }
+      await FlutterForegroundTask.startService(
+        serviceId: 256,
+        serviceTypes: [
+          ForegroundServiceTypes.remoteMessaging,
+          ForegroundServiceTypes.microphone,
+          if (isVideo) ForegroundServiceTypes.camera,
+        ],
+        notificationTitle: 'Chinchins Live',
+        notificationText: 'Call in progress',
+        callback: startForegroundCallback,
+      );
+    } catch (e) {
+      debugPrint('[ForegroundTaskService] enterCallMode error: $e');
+    }
+  }
+
+  /// Back to idle mode after the call ends.
+  static Future<void> exitCallMode() async {
+    try {
+      if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.stopService();
+      }
+    } catch (_) {}
+    await startService();
   }
 
   static Future<void> stopService() async {

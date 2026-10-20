@@ -7,6 +7,8 @@ import '../../../main.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/remote_config_service.dart';
 import '../../../core/services/signaling_service.dart';
+import '../../../core/services/foreground_task_service.dart';
+import '../../../core/utils/app_logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -115,6 +117,12 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
   Timer? _timer;
   Timer? _pollingTimer;
   Timer? _ringTimeoutTimer;
+
+  // Grace period before treating a dropped partner as a hang-up. Agora reports
+  // userOfflineDropped on a temporary network loss; the partner usually rejoins
+  // within seconds. A real hang-up arrives as userOfflineQuit or call.ended.
+  Timer? _partnerLeftTimer;
+  static const Duration _partnerLeftGrace = Duration(seconds: 15);
   StreamSubscription? _wsAcceptedSub;
   StreamSubscription? _wsEndedSub;
   StreamSubscription? _wsRejectedSub;
@@ -263,7 +271,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     }
 
     _wsAcceptedSub = signaling.onCallAccepted.listen((data) {
-      debugPrint('[AgoraCallScreen] Received onCallAccepted via WebSocket: $data');
+      AppLogger.call('AgoraWS', '🟢 Call Accepted event received via WebSocket: $data');
       _ringTimeoutTimer?.cancel();
       _ringTimeoutTimer = null;
       CallSoundManager.stopRingtone();
@@ -284,7 +292,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel;
       if (!matchesCallId && !matchesChannel) return;
-      debugPrint('[AgoraCallScreen] Received onCallEnded via WebSocket: ' + data.toString());
+      AppLogger.call('AgoraWS', '🔴 Call Ended event received via WebSocket: $data');
       CallSoundManager.stopRingtone();
       if (mounted && !_isEndingCall) {
         _endCall();
@@ -299,7 +307,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel;
       if (!matchesCallId && !matchesChannel) return;
-      debugPrint('[AgoraCallScreen] Received onCallRejected via WebSocket: ' + data.toString());
+      AppLogger.call('AgoraWS', '❌ Call Rejected event received via WebSocket: $data');
       CallSoundManager.stopRingtone();
       if (mounted && !_isEndingCall) {
         _endCall();
@@ -314,7 +322,11 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel;
       if (!matchesCallId && !matchesChannel) return;
-      debugPrint('[AgoraCallScreen] Received onCallCancelled via WebSocket: ' + data.toString());
+      if (_isCallLive) {
+        AppLogger.call('AgoraWS', '🛡️ Guard: Ignoring late call.cancelled because call is already live!');
+        return;
+      }
+      AppLogger.call('AgoraWS', '⚠️ Call Cancelled event received via WebSocket: $data');
       CallSoundManager.stopRingtone();
       if (mounted && !_isEndingCall) {
         _endCall();
@@ -424,7 +436,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
   Future<void> _initAgoraEngine() async {
     try {
+      AppLogger.call('AgoraInit', '🚀 Initializing Agora. AppId: ${widget.appId}, Channel: ${widget.channelName}, UID: ${widget.uid}, isVideo: ${widget.isVideo}');
       await PermissionHelper.requestCallPermissions(isAudioOnly: !widget.isVideo);
+      ForegroundTaskService.enterCallMode(isVideo: widget.isVideo);
 
       _engine = createAgoraRtcEngine();
       await _engine!.initialize(RtcEngineContext(
@@ -444,6 +458,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       _engine!.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
+            AppLogger.call('AgoraJoinSuccess', '✅ Local user UID ${connection.localUid} joined channel "${connection.channelId}" in ${elapsed}ms');
             if (mounted) {
               setState(() {
                 _localUserJoined = true;
@@ -452,6 +467,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
             }
           },
           onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
+            AppLogger.call('AgoraUserJoined', '🎉 Partner connected! Remote UID: $remoteUid joined after ${elapsed}ms');
+            _partnerLeftTimer?.cancel();
+            _partnerLeftTimer = null;
             if (mounted) {
               _ringTimeoutTimer?.cancel();
               _ringTimeoutTimer = null;
@@ -461,9 +479,10 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                 _isConnecting = false;
                 _agoraConnectionState = 'Remote User Joined (UID: $remoteUid)';
               });
-              if (widget.callId != null) {
+              final connectedCallId = _callId ?? widget.callId;
+              if (connectedCallId != null) {
                 CallApiService.notifyCallConnected(
-                  callId: widget.callId!,
+                  callId: connectedCallId,
                   mediaStatus: 'connected',
                 );
               }
@@ -471,16 +490,32 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
             }
           },
           onUserOffline: (RtcConnection connection, int remoteUid, UserOfflineReasonType reason) {
-            if (mounted) {
-              setState(() {
-                _remoteUid = null;
-                _agoraConnectionState = 'Remote User Offline ($reason)';
-              });
+            if (!mounted || _isEndingCall) return;
+            // Ignore other UIDs (e.g. a stale session of the same channel).
+            if (_remoteUid != null && remoteUid != _remoteUid) return;
+            AppLogger.call('AgoraUserOffline', '⚠️ Remote UID $remoteUid went offline. Reason: $reason (${reason == UserOfflineReasonType.userOfflineQuit ? "Quit/Hangup" : "Network Dropped"})');
+            setState(() {
+              _remoteUid = null;
+              _agoraConnectionState = 'Remote User Offline ($reason)';
+            });
+            if (reason == UserOfflineReasonType.userOfflineQuit) {
+              AppLogger.call('AgoraEndReason', 'Ending call immediately: Partner explicitly quit (userOfflineQuit).');
               _endCall();
+            } else if (reason == UserOfflineReasonType.userOfflineDropped) {
+              AppLogger.warn('AgoraGrace', 'Network drop detected for partner. 15s grace timer started. Waiting for reconnect...');
+              // Network drop: wait for the partner to rejoin before hanging up.
+              _partnerLeftTimer?.cancel();
+              _partnerLeftTimer = Timer(_partnerLeftGrace, () {
+                _partnerLeftTimer = null;
+                if (mounted && !_isEndingCall && _remoteUid == null) {
+                  AppLogger.error('AgoraDropTimeout', '🚨 15s grace period expired without partner rejoining! Closing dropped call.');
+                  _endCall();
+                }
+              });
             }
           },
           onConnectionStateChanged: (RtcConnection connection, ConnectionStateType state, ConnectionChangedReasonType reason) {
-            debugPrint('[AgoraCallScreen] ConnectionState: $state, reason: $reason');
+            AppLogger.call('AgoraConnectionState', 'State: $state, Reason: $reason');
             if (mounted) {
               setState(() {
                 _agoraConnectionState = '$state ($reason)';
@@ -491,22 +526,17 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
             }
           },
           onTokenPrivilegeWillExpire: (RtcConnection connection, String token) async {
-            debugPrint('[AgoraCallScreen] Token expiring soon. Auto-renewing from Laravel backend...');
-            try {
-              final newToken = await StreamingService.refreshAgoraToken(
-                channelName: widget.channelName,
-                uid: widget.isTempToken ? 0 : widget.uid,
-              );
-              if (newToken.isNotEmpty && _engine != null) {
-                await _engine!.renewToken(newToken);
-                debugPrint('[AgoraCallScreen] Agora Token successfully renewed!');
-              }
-            } catch (e) {
-              debugPrint('[AgoraCallScreen] Token renew error: $e');
-            }
+            AppLogger.warn('AgoraToken', 'Token expiring soon. Auto-renewing from backend...');
+            await _renewAgoraToken();
+          },
+          // Fired when the token has already expired (e.g. the renew above
+          // failed). Without handling it Agora drops the connection mid-call.
+          onRequestToken: (RtcConnection connection) async {
+            AppLogger.warn('AgoraToken', 'Token expired! Requesting new token from backend...');
+            await _renewAgoraToken();
           },
           onError: (ErrorCodeType err, String msg) {
-            debugPrint('[AgoraCallScreen] Error $err: $msg');
+            AppLogger.error('AgoraError', 'ErrorCode $err: $msg');
             if (mounted) {
               setState(() {
                 _lastAgoraError = 'Code $err: $msg';
@@ -586,6 +616,25 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     }
   }
 
+  Future<void> _renewAgoraToken() async {
+    try {
+      final newToken = await StreamingService.refreshAgoraToken(
+        channelName: widget.channelName,
+        uid: widget.isTempToken ? 0 : widget.uid,
+      );
+      if (newToken.isNotEmpty && _engine != null) {
+        await _engine!.renewToken(newToken);
+        debugPrint('[AgoraCallScreen] Agora Token successfully renewed!');
+      }
+    } catch (e) {
+      debugPrint('[AgoraCallScreen] Token renew error: $e');
+    }
+  }
+
+  /// True once the partner's media is (or was) in the channel. Late
+  /// cancel/missed/timeout events must not cut an answered call.
+  bool get _isCallLive => _remoteUid != null || (_hasStartedTimer && !_isConnecting);
+
   void _startCallTimer() {
     if (_hasStartedTimer) return;
     _hasStartedTimer = true;
@@ -604,6 +653,11 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
         }
       });
 
+      // Free trial + per-minute billing apply to the caller only (same as
+      // VideoCallScreen). Before, the receiving host also ran this, so a host
+      // with a low own balance got muted/blurred after the free trial.
+      if (widget.isIncoming) return;
+
       if (trialJustEnded) {
         if (_userGems < _ratePerMinute) {
           setState(() {
@@ -611,10 +665,10 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
           });
           _engine?.muteLocalAudioStream(true);
           _showInCallRechargeSheet();
-        } else if (widget.callId != null) {
+        } else if ((_callId ?? widget.callId) != null) {
           _sendInCallPulse();
         }
-      } else if (widget.callId != null && _callSeconds % 60 == 0 && !_isFreeTrialActive) {
+      } else if ((_callId ?? widget.callId) != null && _callSeconds % 60 == 0 && !_isFreeTrialActive) {
         _sendInCallPulse();
       }
     });
@@ -659,11 +713,24 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
           _startCallTimer();
         }
       }
+      AppLogger.call('AgoraPoll', 'Status polled: "$status" | isLive: $_isCallLive | isConnecting: $_isConnecting | raw: ${statusData['status']}');
+      if (_isCallLive) {
+        // Once answered, only a real end closes the call. Stale
+        // missed/timeout/cancelled rows from the ring-timeout job are ignored.
+        if (status == 'ended' || status == 'completed') {
+          AppLogger.call('AgoraPoll', 'Server reported call $status for live call. Ending call.');
+          _endCall();
+        }
+        return;
+      }
       if (status == 'rejected' || status == 'declined' || (!_isConnecting && isTerminated)) {
+        AppLogger.call('AgoraPoll', 'Call terminated before answer with status: $status. Ending call.');
         CallSoundManager.stopRingtone();
         _endCall();
       }
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.error('AgoraPollError', e);
+    }
   }
 
   Future<void> _sendInCallPulse() async {
@@ -672,6 +739,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     _isPulseInProgress = true;
 
     try {
+      AppLogger.call('AgoraBilling', 'Sending in-call billing pulse for callId: $effectiveCallId');
       final res = await CallApiService.deductIntervalPulse(
         callId: effectiveCallId,
         elapsedSeconds: _callSeconds,
@@ -815,6 +883,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     _pollingTimer = null;
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _partnerLeftTimer?.cancel();
+    ForegroundTaskService.exitCallMode();
+    _partnerLeftTimer = null;
     _wsAcceptedSub?.cancel();
     _wsAcceptedSub = null;
     _wsEndedSub?.cancel();
@@ -851,13 +922,15 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     if (_isEndingCall) return;
     _isEndingCall = true;
 
-    PiPCallOverlay.hideMiniWindow();
-    _activeSession = null;
-
     final callId = _callId ?? widget.callId;
     final channelName = widget.channelName;
     final isConnecting = _isConnecting;
     final callSecs = _callSeconds;
+
+    AppLogger.call('AgoraCallEnd', '🔴 _endCall triggered! Duration: ${callSecs}s, CallId: $callId, Channel: $channelName, isConnecting: $isConnecting');
+
+    PiPCallOverlay.hideMiniWindow();
+    _activeSession = null;
 
     // ⚡ 1. Immediately dispose all timers, players, agora engine (Mandate 2)
     disposeCallSession();
@@ -921,6 +994,8 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
   void _minimizeToPiP() {
     if (_engine == null) return;
+    // For outgoing calls widget.callId is null; the real id comes from /call/initiate.
+    final pipCallId = _callId ?? widget.callId;
     _activeSession = ActiveAgoraCallSession(
       channelName: widget.channelName,
       engine: _engine!,
@@ -942,14 +1017,14 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       ),
       peerName: widget.model.name,
       callDurationText: _formatDuration(_callSeconds),
-      callSessionId: widget.callId ?? widget.channelName,
+      callSessionId: pipCallId ?? widget.channelName,
       onTapRestore: () {
         final navState = ChinchinsLiveApp.navigatorKey.currentState ?? Navigator.of(context, rootNavigator: true);
         navState.push(
           MaterialPageRoute(
             builder: (_) => AgoraCallScreen(
               model: widget.model,
-              callId: widget.callId,
+              callId: pipCallId,
               channelName: widget.channelName,
               appId: widget.appId,
               token: widget.token,
@@ -968,7 +1043,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
         );
       },
       onEndCall: () {
-        _endActiveSession(callId: widget.callId, durationSeconds: _callSeconds);
+        _endActiveSession(callId: pipCallId, durationSeconds: _callSeconds);
       },
     );
     Navigator.of(context).pop();
@@ -1085,6 +1160,17 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                         ],
                       ),
                     ),
+                  ),
+
+                  const SizedBox(width: 8),
+
+                  // 🐞 Live Debug Console Button
+                  IconButton(
+                    icon: const Icon(Icons.bug_report_rounded, color: Colors.greenAccent, size: 22),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    tooltip: 'Live Console',
+                    onPressed: () => AppLogger.showDebugConsole(context),
                   ),
                 ],
               ),

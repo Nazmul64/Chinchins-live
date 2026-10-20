@@ -341,6 +341,8 @@ class CallApiService {
           CallSoundManager.setDynamicRingtones(outgoingUrl: outToneUrl.toString());
         }
 
+        AppLogger.call('CallAPI', '✅ Call initiated: CallId: $parsedCallId, Channel: ${dataMap['channel_name'] ?? dataMap['room_name']}, FreeTrial: ${dataMap['is_free_trial']}, Token: ${(dataMap['token']?.toString() ?? '').isNotEmpty ? 'present' : 'none'}');
+
         return {
           'success': true,
           'is_free_trial': dataMap['is_free_trial'] == true || decoded['is_free_trial'] == true,
@@ -359,6 +361,7 @@ class CallApiService {
           'message': decoded['message'] ?? 'Call initiated successfully.',
         };
       } else {
+        AppLogger.error('CallAPI', '❌ Call initiation failed (${response.statusCode}): ${decoded['message']} (Code: ${decoded['code']})');
         // 1. Check Offline Defense on Error response (e.g. 400 Bad Request)
         final bool isOffline = decoded['code'] == 'USER_OFFLINE' ||
             decoded['is_online'] == false ||
@@ -757,6 +760,7 @@ class CallApiService {
     String reason = 'busy',
   }) async {
     try {
+      AppLogger.call('CallAPI', 'POST /calls/reject for callId: $callId (Reason: $reason)');
       final token = await AuthApiService.getToken();
       final savedUser = await AuthApiService.getSavedUser();
       final userId = savedUser?['id']?.toString() ?? savedUser?['account_id']?.toString();
@@ -784,7 +788,10 @@ class CallApiService {
           final response = await http
               .post(Uri.parse(ep), headers: headers, body: jsonEncode(payload))
               .timeout(const Duration(seconds: 8));
-          if (response.statusCode == 200) return true;
+          if (response.statusCode == 200) {
+            AppLogger.call('CallAPI', '✅ Reject call accepted by server');
+            return true;
+          }
         } catch (_) {}
       }
       return false;
@@ -799,6 +806,7 @@ class CallApiService {
     String reason = 'timeout_missed',
   }) async {
     try {
+      AppLogger.call('CallAPI', 'POST /calls/cancel for callId: $callId (Reason: $reason)');
       final token = await AuthApiService.getToken();
       final savedUser = await AuthApiService.getSavedUser();
       final userId = savedUser?['id']?.toString() ?? savedUser?['user_id']?.toString() ?? savedUser?['account_id']?.toString();
@@ -831,7 +839,10 @@ class CallApiService {
           final response = await http
               .post(Uri.parse(ep), headers: headers, body: jsonEncode(payload))
               .timeout(const Duration(seconds: 8));
-          if (response.statusCode == 200) return true;
+          if (response.statusCode == 200) {
+            AppLogger.call('CallAPI', '✅ Cancel call accepted by server');
+            return true;
+          }
         } catch (_) {}
       }
       return false;
@@ -849,12 +860,12 @@ class CallApiService {
     String reason = 'ended',
   }) async {
     try {
+      AppLogger.call('CallAPI', 'POST /calls/end for callId: $callId (Duration: ${durationSeconds}s, Reason: $reason)');
       final token = await AuthApiService.getToken();
       final savedUser = await AuthApiService.getSavedUser();
       final userId = savedUser?['id']?.toString() ?? savedUser?['user_id']?.toString() ?? savedUser?['account_id']?.toString();
       final accountId = savedUser?['account_id']?.toString() ?? userId;
 
-      final url = Uri.parse(ApiConstants.callEnd);
       final headers = <String, String>{
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -887,6 +898,7 @@ class CallApiService {
 
           if (response.statusCode == 200 || response.statusCode == 201) {
             final decoded = jsonDecode(response.body);
+            AppLogger.call('CallAPI', '✅ Call ended on server successfully ($endpoint)');
             if (decoded is Map<String, dynamic>) {
               return decoded;
             }
@@ -904,6 +916,7 @@ class CallApiService {
     String mediaStatus = 'connected',
   }) async {
     try {
+      AppLogger.call('CallAPI', 'POST /calls/connected for callId: $callId (Media: $mediaStatus)');
       final token = await AuthApiService.getToken();
       final savedUser = await AuthApiService.getSavedUser();
       final userId = savedUser?['id']?.toString() ?? savedUser?['account_id']?.toString();

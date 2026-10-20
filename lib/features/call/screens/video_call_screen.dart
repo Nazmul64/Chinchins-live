@@ -13,6 +13,8 @@ import '../../../core/widgets/avatar_with_frame.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/in_call_recharge_gems_sheet.dart';
 import '../../../core/services/signaling_service.dart';
+import '../../../core/services/foreground_task_service.dart';
+import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/permission_helper.dart';
 import '../services/call_api_service.dart';
 import '../services/call_sound_manager.dart';
@@ -102,6 +104,15 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   Timer? _timer;
   Timer? _pollingTimer;
   Timer? _ringTimeoutTimer;
+
+  // Grace period before treating a vanished partner as a hang-up. LiveKit emits
+  // ParticipantDisconnectedEvent for every remote participant during a full
+  // reconnect (network switch / short signal loss), so ending the call on that
+  // event alone drops healthy calls. A real hang-up still arrives instantly via
+  // the call.ended WebSocket event.
+  Timer? _partnerLeftTimer;
+  bool _isLiveKitReconnecting = false;
+  static const Duration _partnerLeftGrace = Duration(seconds: 20);
   int _userGems = 0;
   bool _isRechargeSheetOpen = false;
   bool _isVideoBlurred = false;
@@ -257,6 +268,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       } catch (_) {}
 
       await PermissionHelper.requestCallPermissions();
+      ForegroundTaskService.enterCallMode(isVideo: true);
 
       _liveKitRoom = Room(
         roomOptions: const RoomOptions(
@@ -292,6 +304,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
         ..on<LocalTrackUnpublishedEvent>((event) => _updateLocalLiveKitVideoTrack())
         ..on<TrackSubscribedEvent>((event) {
           if (event.track is RemoteVideoTrack || event.track is RemoteAudioTrack) {
+            AppLogger.call('LiveKitMedia', 'Subscribed to remote track: ${event.track.kind.name} (${event.track.sid})');
             if (mounted) {
               setState(() {
                 if (event.track is RemoteVideoTrack) {
@@ -301,6 +314,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                 _isCallAccepted = true;
               });
             }
+            _cancelPartnerLeftTimer();
             CallSoundManager.stopRingtone();
             _ringTimeoutTimer?.cancel();
             _ringTimeoutTimer = null;
@@ -320,6 +334,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           }
         })
         ..on<TrackUnsubscribedEvent>((event) {
+          AppLogger.call('LiveKitMedia', 'Unsubscribed from track: ${event.track.kind.name}');
           if (event.track is RemoteVideoTrack) {
             if (mounted) {
               setState(() {
@@ -330,14 +345,35 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
             }
           }
         })
-        ..on<ParticipantConnectedEvent>((event) => _updateLiveKitRemoteTrack())
+        ..on<ParticipantConnectedEvent>((event) {
+          AppLogger.call('LiveKitRemote', '🎉 Partner connected: ${event.participant.identity}');
+          _cancelPartnerLeftTimer();
+          _updateLiveKitRemoteTrack();
+        })
         ..on<ParticipantDisconnectedEvent>((event) {
+          AppLogger.call('LiveKitRemote', '⚠️ Partner disconnected: ${event.participant.identity}. Starting 20s grace period...');
           _updateLiveKitRemoteTrack();
           if (_isCallAccepted && mounted && !_isEndingCall) {
-            _terminateCallSession('Call ended by partner');
+            _schedulePartnerLeftCheck();
+          }
+        })
+        ..on<RoomReconnectingEvent>((event) {
+          AppLogger.warn('LiveKitNet', '🔄 LiveKit reconnecting (network switch/blip)...');
+          _isLiveKitReconnecting = true;
+        })
+        ..on<RoomReconnectedEvent>((event) {
+          AppLogger.call('LiveKitNet', '✅ LiveKit reconnected successfully!');
+          _isLiveKitReconnecting = false;
+          _updateLocalLiveKitVideoTrack();
+          _updateLiveKitRemoteTrack();
+          if (_liveKitRoom != null && _liveKitRoom!.remoteParticipants.isNotEmpty) {
+            _cancelPartnerLeftTimer();
+          } else if (_isCallAccepted && !_isEndingCall) {
+            _schedulePartnerLeftCheck();
           }
         })
         ..on<RoomDisconnectedEvent>((event) {
+          AppLogger.call('LiveKitRoom', 'LiveKit room disconnected: ${event.reason}');
           if (_isCallAccepted && mounted && !_isEndingCall) {
             _terminateCallSession('Call ended');
           }
@@ -373,6 +409,27 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     } catch (e) {
       debugPrint('[VideoCallScreen] LiveKit connect error: $e');
     }
+  }
+
+  void _cancelPartnerLeftTimer() {
+    if (_partnerLeftTimer != null) {
+      AppLogger.call('LiveKitGrace', 'Partner present/rejoined. Cancelled 20s grace timer.');
+    }
+    _partnerLeftTimer?.cancel();
+    _partnerLeftTimer = null;
+  }
+
+  /// End the call only if the partner is still gone after [_partnerLeftGrace].
+  void _schedulePartnerLeftCheck() {
+    if (_partnerLeftTimer != null) return;
+    AppLogger.warn('LiveKitGrace', 'Starting 20s grace timer for partner to rejoin...');
+    _partnerLeftTimer = Timer(_partnerLeftGrace, () {
+      _partnerLeftTimer = null;
+      if (!mounted || _isEndingCall || _liveKitRoom == null) return;
+      if (_isLiveKitReconnecting || _liveKitRoom!.remoteParticipants.isNotEmpty) return;
+      AppLogger.error('LiveKitDropTimeout', '🚨 20s grace period expired without partner rejoining! Closing call.');
+      _terminateCallSession('Call ended by partner');
+    });
   }
 
   void _updateLocalLiveKitVideoTrack() {
@@ -563,7 +620,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel.toString();
       if (!matchesCallId && !matchesChannel) return;
-      debugPrint('[VideoCallScreen] WebSocket Call Accepted event received: $data');
+      AppLogger.call('VideoCallWS', '🟢 Call Accepted event received: $data');
       _ringTimeoutTimer?.cancel();
       _ringTimeoutTimer = null;
       _handleCallAccepted(payload.isNotEmpty ? payload : data);
@@ -578,6 +635,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel.toString();
       if (!matchesCallId && !matchesChannel) return;
+      AppLogger.call('VideoCallWS', '🔴 Call Ended event received: $data');
       _terminateCallSession('Call ended by partner');
     });
     _wsRejectedSub = signaling.onCallRejected.listen((data) {
@@ -589,6 +647,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       final bool matchesCallId = evCallId != null && myCallId != null && evCallId.toString() == myCallId.toString();
       final bool matchesChannel = evChannel != null && myChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel.toString();
       if (!matchesCallId && !matchesChannel) return;
+      AppLogger.call('VideoCallWS', '❌ Call Rejected event received: $data');
       _terminateCallSession('Call declined by host');
     });
     _wsCancelledSub = signaling.onCallCancelled.listen((data) {
@@ -601,9 +660,10 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       final bool matchesChannel = evChannel != null && myChannel != null && myChannel.isNotEmpty && evChannel.toString() == myChannel.toString();
       if (!matchesCallId && !matchesChannel) return;
       if (_isCallAccepted || _remoteLiveKitVideoTrack != null || (_liveKitRoom != null && _liveKitRoom!.remoteParticipants.isNotEmpty)) {
-        debugPrint('[VideoCallScreen] Guard: Ignoring call.cancelled event because call is already accepted and active.');
+        AppLogger.call('VideoCallWS', '🛡️ Guard: Ignoring call.cancelled because call is already active.');
         return;
       }
+      AppLogger.call('VideoCallWS', '⚠️ Call Cancelled event received: $data');
       _terminateCallSession('Call was cancelled');
     });
     _wsInCallMsgSub = signaling.onInCallMessage.listen((data) {
@@ -651,6 +711,8 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     _pollingTimer = null;
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _cancelPartnerLeftTimer();
+    ForegroundTaskService.exitCallMode();
     _wsAcceptedSub?.cancel();
     _wsAcceptedSub = null;
     _wsEndedSub?.cancel();
@@ -724,6 +786,8 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   void _terminateCallSession([String? reason]) {
     if (_isEndingCall) return;
     _isEndingCall = true;
+
+    AppLogger.call('VideoCallEnd', '🔴 _terminateCallSession! Reason: "$reason", Duration: ${_callSeconds}s, CallId: ${_callId ?? widget.callId}');
 
     try {
       WakelockPlus.disable();
@@ -887,6 +951,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   Future<void> _initWebRTCMediaAndFlow() async {
     final success = await _webrtcService.initializeMedia();
     if (!mounted) return;
+    if (success) ForegroundTaskService.enterCallMode(isVideo: true);
     setState(() {
       _isCameraReady = success;
     });
@@ -1511,11 +1576,22 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                           ],
                         ),
 
-                        // Right: PiP Window (Single Clean Instance with Timer) + Dev Mode Button
+                        // Right: PiP Window (Single Clean Instance with Timer) + Live Console Button
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
+                            // 🐞 Live Debug Console Button
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              child: IconButton(
+                                icon: const Icon(Icons.bug_report_rounded, color: Colors.greenAccent, size: 22),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                tooltip: 'Live Console',
+                                onPressed: () => AppLogger.showDebugConsole(context),
+                              ),
+                            ),
                             GestureDetector(
                               onTap: () {
                                 setState(() {

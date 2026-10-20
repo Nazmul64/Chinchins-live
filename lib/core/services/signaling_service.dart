@@ -418,8 +418,6 @@ class SignalingService {
       }
     } catch (_) {}
 
-    AppLogger.info('SignalingService', 'Received Event: $eventName on channel $chName');
-
     final cleanName = eventName.startsWith('.') ? eventName.substring(1) : eventName;
     final lowerName = cleanName.toLowerCase();
 
@@ -429,6 +427,12 @@ class SignalingService {
         chName.contains('private-call.') ||
         data.containsKey('call_session_id') ||
         (data['message'] is Map && data['message']['call_session_id'] != null);
+
+    if (isCallChannel) {
+      AppLogger.call('SignalingCall', 'Received: "$cleanName" on $chName | Payload: $data');
+    } else {
+      AppLogger.info('Signaling', 'Received Event: $eventName on channel $chName');
+    }
 
     final isLiveRoomChannel = chName.contains('presence-stream.') ||
         chName.contains('stream.') ||
@@ -690,6 +694,7 @@ class SignalingService {
         lowerName == 'call.incoming';
 
     if (isIncomingCallEvent && (isUserCallTarget || !isLiveRoomChannel)) {
+      AppLogger.call('SignalingIncoming', 'Incoming call event: $cleanName | CallId: ${data['call_id'] ?? data['id']} | Channel: ${data['channel_name'] ?? data['room_name']}');
       _incomingCallController.add(data);
       return;
     }
@@ -835,6 +840,7 @@ class SignalingService {
         ((data['action'] == 'call_accepted' || data['action'] == 'call.accepted') &&
             (data['call_id'] != null || data['channel_name'] != null || data['session_id'] != null));
     if (isCallAcceptedEvent) {
+      AppLogger.call('SignalingAccepted', 'Call Accepted: $cleanName | Payload: $data');
       _callAcceptedController.add(data);
       return;
     }
@@ -854,6 +860,7 @@ class SignalingService {
         lowerName == 'private_call.rejected' ||
         lowerName == 'privatecallrejected' ||
         (data['status'] == 'rejected' || data['action'] == 'call_rejected' || data['type'] == 'rejected')) {
+      AppLogger.call('SignalingRejected', 'Call Rejected: $cleanName | Payload: $data');
       _callRejectedController.add(data);
       return;
     }
@@ -873,6 +880,7 @@ class SignalingService {
         lowerName == 'private_call.cancelled' ||
         lowerName == 'privatecallcancelled' ||
         (data['status'] == 'cancelled' || data['action'] == 'call_cancelled' || data['type'] == 'cancelled')) {
+      AppLogger.call('SignalingCancelled', 'Call Cancelled: $cleanName | Payload: $data');
       _callCancelledController.add(data);
       return;
     }
@@ -894,6 +902,7 @@ class SignalingService {
         (data['action'] == 'call_ended') ||
         (data['type'] == 'bye' || data['type'] == 'hangup' || data['type'] == 'ended') ||
         (data['status'] == 'completed' && isCallChannel)) {
+      AppLogger.call('SignalingEnded', 'Call Ended: $cleanName | Payload: $data');
       _callEndedController.add(data);
       return;
     }

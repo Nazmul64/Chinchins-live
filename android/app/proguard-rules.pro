@@ -41,3 +41,7 @@
 -keep class io.livekit.** { *; }
 -dontwarn io.livekit.**
 
+# Flutter Foreground Task
+-keep class com.pravera.flutter_foreground_task.** { *; }
+-dontwarn com.pravera.flutter_foreground_task.**
+

@@ -69,6 +69,14 @@ class ChinchinsLiveApp extends StatelessWidget {
       title: 'Chinchins Live',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            ?child,
+            const GlobalDebugOverlay(),
+          ],
+        );
+      },
       home: const SplashScreen(),
     );
   }
