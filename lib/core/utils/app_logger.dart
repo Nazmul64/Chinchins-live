@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,14 +21,14 @@ class LogEntry {
 }
 
 class AppLogger {
-  static bool isDebugEnabled = true;
+  static bool isDebugEnabled = false;
 
   // In-memory log buffer for on-screen debug viewer
   static final List<LogEntry> logs = [];
   static const int maxLogs = 600;
 
   static final ValueNotifier<int> logCountNotifier = ValueNotifier<int>(0);
-  static final ValueNotifier<bool> isOverlayVisible = ValueNotifier<bool>(true);
+  static final ValueNotifier<bool> isOverlayVisible = ValueNotifier<bool>(false);
 
   static GlobalKey<NavigatorState>? navigatorKey;
 
@@ -47,12 +48,11 @@ class AppLogger {
     logCountNotifier.value++;
   }
 
-  /// System console output (prints to terminal and Android Logcat)
+  /// System console output (disabled in release)
   static void _output(String text, {String tag = 'APP'}) {
-    // 1. Android Logcat & Standard Output (Always prints in release and debug)
+    if (!kDebugMode) return;
     // ignore: avoid_print
     print(text);
-    // 2. Dart Developer Timeline (DevTools / IDE)
     developer.log(text, name: tag);
   }
 
@@ -146,6 +146,7 @@ class AppLogger {
 
   /// Show On-Screen Debug Console Modal
   static void showDebugConsole([BuildContext? context]) {
+    if (!kDebugMode) return;
     BuildContext? navContext;
     if (context != null) {
       try {
@@ -472,118 +473,11 @@ class _DebugConsoleViewState extends State<DebugConsoleView> {
 }
 
 /// 🐞 Draggable On-Screen Floating Debug Overlay
-class GlobalDebugOverlay extends StatefulWidget {
+class GlobalDebugOverlay extends StatelessWidget {
   const GlobalDebugOverlay({super.key});
 
   @override
-  State<GlobalDebugOverlay> createState() => _GlobalDebugOverlayState();
-}
-
-class _GlobalDebugOverlayState extends State<GlobalDebugOverlay> {
-  Offset? _position;
-  Offset _panStartPos = Offset.zero;
-  bool _isDragging = false;
-  DateTime _lastTapTime = DateTime.fromMillisecondsSinceEpoch(0);
-
-  void _openConsole() {
-    final now = DateTime.now();
-    if (now.difference(_lastTapTime).inMilliseconds < 400) return;
-    _lastTapTime = now;
-    AppLogger.showDebugConsole();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: AppLogger.isOverlayVisible,
-      builder: (context, isVisible, _) {
-        if (!isVisible) return const SizedBox.shrink();
-
-        final screenSize = MediaQuery.of(context).size;
-        final defaultPos = Offset(screenSize.width - 85, screenSize.height - 200);
-        final pos = _position ?? defaultPos;
-
-        return Positioned(
-          left: pos.dx.clamp(8.0, (screenSize.width - 85).clamp(8.0, double.infinity)),
-          top: pos.dy.clamp(40.0, (screenSize.height - 90).clamp(40.0, double.infinity)),
-          child: ValueListenableBuilder<int>(
-            valueListenable: AppLogger.logCountNotifier,
-            builder: (context, totalLogsCount, _) {
-              final errorCount = AppLogger.errorCount;
-              final hasErrors = errorCount > 0;
-              final displayCount = hasErrors ? errorCount : totalLogsCount;
-              final countStr = displayCount > 99 ? '99+' : '$displayCount';
-
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (details) {
-                  _panStartPos = details.globalPosition;
-                  _isDragging = false;
-                },
-                onPanUpdate: (details) {
-                  final distance = (details.globalPosition - _panStartPos).distance;
-                  if (distance > 6.0) {
-                    _isDragging = true;
-                  }
-                  setState(() {
-                    _position = Offset(
-                      pos.dx + details.delta.dx,
-                      pos.dy + details.delta.dy,
-                    );
-                  });
-                },
-                onPanEnd: (details) {
-                  if (!_isDragging) {
-                    _openConsole();
-                  }
-                  _isDragging = false;
-                },
-                onTap: _openConsole,
-                child: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(25),
-                      border: Border.all(
-                        color: hasErrors ? Colors.redAccent : Colors.purpleAccent,
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (hasErrors ? Colors.red : Colors.purple).withValues(alpha: 0.45),
-                          blurRadius: 10,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          hasErrors ? Icons.warning_amber_rounded : Icons.bug_report_rounded,
-                          color: hasErrors ? Colors.redAccent : Colors.greenAccent,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          countStr,
-                          style: TextStyle(
-                            color: hasErrors ? Colors.redAccent : Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
+    return const SizedBox.shrink();
   }
 }

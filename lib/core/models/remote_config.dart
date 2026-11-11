@@ -73,7 +73,7 @@ class RemoteConfig {
         remoteFlags['in_app_debug_hud'] ??
             remoteFlags['debug_hud_enabled'] ??
             remoteFlags['enable_debug_hud'],
-        true,
+        false,
       );
 
   bool get isScreenshotProtectionEnabled => _parseBoolFlag(

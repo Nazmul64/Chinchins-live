@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../main.dart';
 import '../../../core/models/model_profile.dart';
-import '../../../core/services/remote_config_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/utils/app_logger.dart';
@@ -1162,16 +1161,6 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                     ),
                   ),
 
-                  const SizedBox(width: 8),
-
-                  // 🐞 Live Debug Console Button
-                  IconButton(
-                    icon: const Icon(Icons.bug_report_rounded, color: Colors.greenAccent, size: 22),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                    tooltip: 'Live Console',
-                    onPressed: () => AppLogger.showDebugConsole(context),
-                  ),
                 ],
               ),
             ),
@@ -1207,28 +1196,6 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                         ),
                       ),
                     ),
-                    // Dev Mode Button for Agora (Only visible if debugMode is enabled in Admin Config)
-                    if (widget.debugMode && RemoteConfigService.instance.config.isDebugHudEnabled)
-                      GestureDetector(
-                        onTap: _showAgoraDevModeModal,
-                        child: Container(
-                          margin: const EdgeInsets.only(top: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.6),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.neonPink.withValues(alpha: 0.8), width: 1.2),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.bug_report_rounded, color: AppColors.neonPink, size: 13),
-                              SizedBox(width: 4),
-                              Text('Dev mode', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -1291,15 +1258,6 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                         },
                       );
                     },
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 🛠️ In-Call Agora Debug Diagnostics HUD
-                  _buildFloatingActionButton(
-                    icon: Icons.bug_report_rounded,
-                    label: 'Debug',
-                    color: const Color(0xFF00E676),
-                    onTap: _showAgoraDevModeModal,
                   ),
                 ],
               ),
@@ -1576,81 +1534,6 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     }
   }
 
-  void _showAgoraDevModeModal() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Color(0xFF161224),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.bug_report_rounded, color: AppColors.neonPink, size: 22),
-                        SizedBox(width: 8),
-                        Text(
-                          'Agora লাইভ ডায়াগনস্টিক প্যানেল',
-                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const Divider(color: Colors.white24),
-                const SizedBox(height: 8),
-                _buildDebugRow('ইঞ্জিন ড্রাইভার', 'Agora Cloud RTC Engine'),
-                _buildDebugRow('সংযোগ অবস্থা', _agoraConnectionState),
-                _buildDebugRow('সর্বশেষ ত্রুটি / এরর', _lastAgoraError),
-                _buildDebugRow('চ্যানেল নেম', widget.channelName),
-                _buildDebugRow('কল আইডি', '#${widget.callId ?? "N/A"}'),
-                _buildDebugRow('Agora App ID', widget.appId.length > 8 ? '${widget.appId.substring(0, 8)}...' : widget.appId),
-                _buildDebugRow('টোকেন ধরন', widget.isTempToken ? 'Temp Token (UID 0)' : 'Dynamic HMAC Signed Token'),
-                _buildDebugRow('টোকেন স্ট্যাটাস', widget.token.isNotEmpty ? 'Active (${widget.token.length} chars)' : 'EMPTY (No Token)'),
-                _buildDebugRow('লোকাল UID', '${widget.isTempToken ? 0 : widget.uid}'),
-                _buildDebugRow('রিমোট UID', _remoteUid != null ? '$_remoteUid' : 'অপেক্ষমান (Waiting)'),
-                _buildDebugRow('স্পিকার ও সাউন্ড', 'সক্রিয় (100% Volume, High Quality)'),
-                _buildDebugRow('কল সময়', _formatDuration(_callSeconds)),
-                _buildDebugRow('ফ্রি ট্রায়াল বাকি', '$_freeTrialRemaining সেকেন্ড'),
-                _buildDebugRow('ইউজার জেম ব্যালেন্স', '$_userGems Gems'),
-                _buildDebugRow('কল রেট', '$_ratePerMinute Gems/min'),
-                _buildDebugRow('ঝাপসা/ব্লার মোড', _isVideoBlurred ? 'সক্রিয় (Active)' : 'নিষ্ক্রিয় (Off)'),
-                const SizedBox(height: 16),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDebugRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-          Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
 
   Widget _buildConnectingState() {
     return Stack(

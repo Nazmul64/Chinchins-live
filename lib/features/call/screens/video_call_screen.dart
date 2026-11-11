@@ -22,7 +22,6 @@ import '../services/streaming_service.dart';
 import '../services/webrtc_call_service.dart';
 import '../services/beauty_filter_engine.dart';
 import '../services/pip_call_overlay.dart';
-import '../widgets/webrtc_debug_modal.dart';
 import '../widgets/camera_filter_tray.dart';
 import '../widgets/in_call_profile_sheet.dart';
 import '../widgets/in_call_chat_overlay.dart';
@@ -1581,17 +1580,6 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            // 🐞 Live Debug Console Button
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              child: IconButton(
-                                icon: const Icon(Icons.bug_report_rounded, color: Colors.greenAccent, size: 22),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                tooltip: 'Live Console',
-                                onPressed: () => AppLogger.showDebugConsole(context),
-                              ),
-                            ),
                             GestureDetector(
                               onTap: () {
                                 setState(() {
@@ -1708,25 +1696,6 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                         );
                       },
                     ),
-                    const SizedBox(height: 12),
-
-                    // 🛠️ WebRTC / Call Debug HUD Diagnostics Button
-                    _buildFloatingActionButton(
-                      icon: Icons.bug_report_rounded,
-                      label: 'Debug',
-                      color: const Color(0xFF00E676),
-                      onTap: () {
-                        WebRTCDebugModal.show(
-                          context,
-                          webrtcService: _webrtcService,
-                          callId: _callId ?? widget.callId,
-                          isIncoming: widget.isIncoming,
-                          callerOrReceiverName: widget.model.name,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
                     // ফ্লোটিং মিনি জেম প্যাকেজ উইজেট
                     GestureDetector(
                       onTap: _showInCallRechargeSheet,
