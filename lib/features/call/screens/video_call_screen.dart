@@ -14,6 +14,7 @@ import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/in_call_recharge_gems_sheet.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
+import '../../../core/services/feature_permission_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/permission_helper.dart';
 import '../services/call_api_service.dart';
@@ -84,7 +85,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   final GlobalKey<GiftAnimationOverlayState> _giftAnimKey = GlobalKey<GiftAnimationOverlayState>();
   final GlobalKey<InCallChatOverlayState> _chatKey = GlobalKey<InCallChatOverlayState>();
 
-  FilterPreset _currentFilter = BeautyFilterEngine.presets[1]; // Default to Beauty Glow (HD radiant skin)
+  FilterPreset _currentFilter = BeautyFilterEngine.presets[0]; // Default Original (Admin-gated)
 
   // LiveKit Engine State
   Room? _liveKitRoom;
@@ -258,6 +259,11 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     _loadUserBalance();
     _loadFeaturedPackage();
     _loadCallConfig();
+    FeaturePermissionService.instance.refreshPermissions().then((allowed) {
+      if (!allowed && mounted) {
+        setState(() => _currentFilter = BeautyFilterEngine.presets[0]);
+      }
+    });
     _subscribeSignalingEvents();
   }
 
@@ -1650,22 +1656,33 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // ✨ TikTok-Style Beauty Filters Button
-                    _buildFloatingActionButton(
-                      icon: Icons.auto_fix_high_rounded,
-                      label: 'Beauty',
-                      color: AppColors.neonPink,
-                      onTap: () {
-                        CameraFilterTray.show(
-                          context,
-                          currentFilter: _currentFilter,
-                          onFilterSelected: (preset) {
-                            setState(() => _currentFilter = preset);
-                          },
+                    // ✨ Admin-Controlled TikTok-Style Beauty Filters Button
+                    ValueListenableBuilder<bool>(
+                      valueListenable: FeaturePermissionService.instance.cameraFilterAccessNotifier,
+                      builder: (context, hasFilterAccess, _) {
+                        if (!hasFilterAccess) return const SizedBox.shrink();
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildFloatingActionButton(
+                              icon: Icons.auto_fix_high_rounded,
+                              label: 'Beauty',
+                              color: AppColors.neonPink,
+                              onTap: () {
+                                CameraFilterTray.show(
+                                  context,
+                                  currentFilter: _currentFilter,
+                                  onFilterSelected: (preset) {
+                                    setState(() => _currentFilter = preset);
+                                  },
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                         );
                       },
                     ),
-                    const SizedBox(height: 12),
 
                     // 💬 In-Call Live Chat Drawer Toggle Button
                     _buildFloatingActionButton(

@@ -1,3 +1,4 @@
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
 
 /// Preset definition for TikTok-style camera and beauty filters
@@ -181,5 +182,68 @@ class BeautyFilterEngine {
       colorFilter: ColorFilter.matrix(filter.toColorMatrix()),
       child: child,
     );
+  }
+
+  /// Apply beauty & HD color enhancement directly onto the outgoing Agora RTC camera pipeline
+  /// so BOTH the broadcaster/caller AND all remote viewers/partners see the enhanced video.
+  static Future<void> applyToAgoraEngine(RtcEngine? engine, FilterPreset filter) async {
+    if (engine == null) return;
+    try {
+      if (filter.id == 'none') {
+        await resetAgoraEngine(engine);
+        return;
+      }
+
+      final double smoothness = filter.smoothness.clamp(0.0, 1.0);
+      final double lightening = ((filter.whitening * 0.7) + ((filter.brightness - 1.0) * 1.5)).clamp(0.0, 1.0);
+      final double redness = filter.rosy.clamp(0.0, 1.0);
+      final double sharpness = ((filter.contrast - 0.9) * 1.2).clamp(0.15, 0.85);
+
+      await engine.setBeautyEffectOptions(
+        enabled: true,
+        options: BeautyOptions(
+          lighteningContrastLevel: LighteningContrastLevel.lighteningContrastNormal,
+          lighteningLevel: lightening,
+          smoothnessLevel: smoothness,
+          rednessLevel: redness,
+          sharpnessLevel: sharpness,
+        ),
+      );
+
+      final double colorStrength = ((filter.saturation - 0.85) * 1.2).clamp(0.2, 0.85);
+      await engine.setColorEnhanceOptions(
+        enabled: true,
+        options: ColorEnhanceOptions(
+          strengthLevel: colorStrength,
+          skinProtectLevel: 0.85,
+        ),
+      );
+
+      await engine.setLowlightEnhanceOptions(
+        enabled: filter.brightness > 1.05 || filter.id == 'lowlight_hd',
+        options: const LowlightEnhanceOptions(),
+      );
+    } catch (e) {
+      debugPrint('[BeautyFilterEngine] applyToAgoraEngine warning: $e');
+    }
+  }
+
+  /// Immediately disable all beauty & color effects on the outgoing Agora RTC stream.
+  static Future<void> resetAgoraEngine(RtcEngine? engine) async {
+    if (engine == null) return;
+    try {
+      await engine.setBeautyEffectOptions(
+        enabled: false,
+        options: const BeautyOptions(),
+      );
+      await engine.setColorEnhanceOptions(
+        enabled: false,
+        options: const ColorEnhanceOptions(),
+      );
+      await engine.setLowlightEnhanceOptions(
+        enabled: false,
+        options: const LowlightEnhanceOptions(),
+      );
+    } catch (_) {}
   }
 }

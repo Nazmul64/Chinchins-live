@@ -12,6 +12,7 @@ import '../../../main.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/signaling_service.dart';
+import '../../../core/services/feature_permission_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -214,7 +215,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   final List<LiveHeart> _hearts = [];
   final Random _rnd = Random();
 
-  FilterPreset _currentFilter = BeautyFilterEngine.presets[1]; // Beauty Glow
+  FilterPreset _currentFilter = BeautyFilterEngine.presets[0]; // Default Original (Admin-gated)
   bool _isFollowing = false;
   int _viewerCount = 1;
   int _likeCount = 120;
@@ -314,6 +315,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
     _checkFollowStatus();
     _loadMyUserData();
+    FeaturePermissionService.instance.refreshPermissions().then((allowed) {
+      if (!allowed && mounted) {
+        setState(() => _currentFilter = BeautyFilterEngine.presets[0]);
+        BeautyFilterEngine.resetAgoraEngine(_rtcEngine);
+      }
+    });
   }
 
   Future<void> _loadMyUserData() async {
@@ -2483,20 +2490,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                         },
                       ),
 
-                    // Beauty Filter
-                    _buildModalControlItem(
-                      icon: Icons.auto_fix_high_rounded,
-                      label: 'Beauty Glow',
-                      color: const Color(0xFFFF1744),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        CameraFilterTray.show(
-                          context,
-                          currentFilter: _currentFilter,
-                          onFilterSelected: (p) => setState(() => _currentFilter = p),
-                        );
-                      },
-                    ),
+                    // Admin-Controlled Beauty Filter
+                    if (FeaturePermissionService.instance.hasCameraFilterAccess)
+                      _buildModalControlItem(
+                        icon: Icons.auto_fix_high_rounded,
+                        label: 'Beauty Glow',
+                        color: const Color(0xFFFF1744),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          CameraFilterTray.show(
+                            context,
+                            currentFilter: _currentFilter,
+                            onFilterSelected: (p) {
+                              setState(() => _currentFilter = p);
+                              BeautyFilterEngine.applyToAgoraEngine(_rtcEngine, p);
+                            },
+                          );
+                        },
+                      ),
 
                     // PiP Mini
                     _buildModalControlItem(

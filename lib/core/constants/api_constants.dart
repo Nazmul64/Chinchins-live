@@ -394,4 +394,8 @@ class ApiConstants {
   // Global Zero-Latency Bootstrap Config
   static String get bootstrapConfig => '$baseUrl/bootstrap-config';
   static String get appBootstrap => '$baseUrl/v1/bootstrap';
+
+  // Admin-Controlled User Feature Permissions & Camera Filters
+  static String get userFeatures => '$baseUrl/user/features';
+  static String get cameraFiltersCatalog => '$baseUrl/camera-filters';
 }

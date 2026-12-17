@@ -7,6 +7,7 @@ import '../../../main.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
+import '../../../core/services/feature_permission_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
@@ -95,7 +96,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
   final GlobalKey<InCallChatOverlayState> _chatKey = GlobalKey<InCallChatOverlayState>();
   final GlobalKey<GiftAnimationOverlayState> _giftAnimKey = GlobalKey<GiftAnimationOverlayState>();
-  FilterPreset _currentFilter = BeautyFilterEngine.presets[1]; // Beauty Glow
+  FilterPreset _currentFilter = BeautyFilterEngine.presets[0]; // Default Original (Admin-gated)
 
   RtcEngine? _engine;
   int? _remoteUid;
@@ -216,6 +217,12 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     _loadUserBalance();
     _loadFeaturedPackage();
     _loadCallConfig();
+    FeaturePermissionService.instance.refreshPermissions().then((allowed) {
+      if (!allowed && mounted) {
+        setState(() => _currentFilter = BeautyFilterEngine.presets[0]);
+        BeautyFilterEngine.resetAgoraEngine(_engine);
+      }
+    });
     _startCallStatusPolling();
     _subscribeSignalingEvents();
   }
@@ -1243,22 +1250,34 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // ✨ TikTok-Style Beauty Filters Button
-                  _buildFloatingActionButton(
-                    icon: Icons.auto_fix_high_rounded,
-                    label: 'Beauty',
-                    color: AppColors.neonPink,
-                    onTap: () {
-                      CameraFilterTray.show(
-                        context,
-                        currentFilter: _currentFilter,
-                        onFilterSelected: (preset) {
-                          setState(() => _currentFilter = preset);
-                        },
+                  // ✨ Admin-Controlled TikTok-Style Beauty Filters Button
+                  ValueListenableBuilder<bool>(
+                    valueListenable: FeaturePermissionService.instance.cameraFilterAccessNotifier,
+                    builder: (context, hasFilterAccess, _) {
+                      if (!hasFilterAccess) return const SizedBox.shrink();
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildFloatingActionButton(
+                            icon: Icons.auto_fix_high_rounded,
+                            label: 'Beauty',
+                            color: AppColors.neonPink,
+                            onTap: () {
+                              CameraFilterTray.show(
+                                context,
+                                currentFilter: _currentFilter,
+                                onFilterSelected: (preset) {
+                                  setState(() => _currentFilter = preset);
+                                  BeautyFilterEngine.applyToAgoraEngine(_engine, preset);
+                                },
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                       );
                     },
                   ),
-                  const SizedBox(height: 12),
 
                   // 💬 In-Call Live Chat Drawer Toggle (Text & Image Sharing)
                   _buildFloatingActionButton(

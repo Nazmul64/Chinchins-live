@@ -5,6 +5,7 @@ import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/services/callkit_service.dart';
 import '../../../core/services/remote_config_service.dart';
+import '../../../core/services/feature_permission_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/services/device_registration_service.dart';
 import '../../../core/services/notification_api_service.dart';
@@ -72,6 +73,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       // 1. Fetch live remote configurations & feature toggles & call/ringtone settings
       await RemoteConfigService.instance.fetchRemoteConfig();
       await CallApiService.getCallSettings();
+      unawaited(FeaturePermissionService.instance.refreshPermissions());
 
       // 2. Check for In-App OTA Updates (display modal if new version/force update available)
       if (mounted) {

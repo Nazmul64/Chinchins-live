@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/services/feature_permission_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../services/beauty_filter_engine.dart';
 
@@ -19,6 +20,10 @@ class CameraFilterTray extends StatefulWidget {
     required FilterPreset currentFilter,
     required ValueChanged<FilterPreset> onFilterSelected,
   }) {
+    if (!FeaturePermissionService.instance.hasCameraFilterAccess) {
+      return;
+    }
+    FeaturePermissionService.instance.fetchProtectedFilterCatalog();
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
