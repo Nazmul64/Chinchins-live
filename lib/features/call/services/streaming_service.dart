@@ -13,6 +13,24 @@ class StreamingService {
   /// Global lock to prevent overlapping or duplicate incoming calls during active session
   static bool isCallActive = false;
 
+  /// Cached admin-configured streaming engine from /api/call/config
+  static bool cachedIsAgora = false;
+  static String cachedAgoraAppId = '055d57db64394a149625cd4efbb0ebfc';
+
+  /// Sync active streaming driver & Agora App ID from backend config
+  static void syncDriverFromConfig(Map<String, dynamic> config) {
+    final driver = (config['active_driver'] ?? config['active_engine'] ?? config['driver'])?.toString().toLowerCase();
+    if (config['is_agora'] == true || driver == 'agora') {
+      cachedIsAgora = true;
+    } else if (config['is_agora'] == false || driver == 'vps_webrtc' || driver == 'webrtc' || driver == 'livekit') {
+      cachedIsAgora = false;
+    }
+    final appId = (config['agora_app_id'] ?? config['app_id'])?.toString().trim();
+    if (appId != null && appId.isNotEmpty) {
+      cachedAgoraAppId = appId;
+    }
+  }
+
   /// Fetch the active streaming engine & credentials from Laravel API Engine
   /// Supports POST /api/calls, POST /api/stream/session-token, and POST /api/calls/initiate
   static Future<Map<String, dynamic>> fetchSessionToken({
@@ -170,8 +188,8 @@ class StreamingService {
 
     // 1. Extract driver and configuration according to Dual-Engine Specification
     final sessionData = initialSessionData;
-    final bool isAgoraExplicit = sessionData != null &&
-        (sessionData['is_agora'] == true ||
+    final bool isAgoraExplicit = sessionData != null
+        ? (sessionData['is_agora'] == true ||
             sessionData['engine'] == 'agora' ||
             sessionData['driver'] == 'agora' ||
             sessionData['active_driver'] == 'agora' ||
@@ -181,7 +199,8 @@ class StreamingService {
             sessionData['data']?['is_agora'] == true ||
             sessionData['data']?['engine'] == 'agora' ||
             sessionData['data']?['active_driver'] == 'agora' ||
-            sessionData['data']?['driver'] == 'agora');
+            sessionData['data']?['driver'] == 'agora')
+        : cachedIsAgora;
 
     final String? agoraAppId = sessionData != null
         ? (sessionData['agora_app_id']?.toString() ??
@@ -190,8 +209,8 @@ class StreamingService {
             sessionData['call']?['app_id']?.toString() ??
             sessionData['data']?['agora_app_id']?.toString() ??
             sessionData['data']?['app_id']?.toString() ??
-            (isAgoraExplicit ? 'c13c72df342d4a1386da678ba4c95f13' : null))
-        : (isAgoraExplicit ? 'c13c72df342d4a1386da678ba4c95f13' : null);
+            (isAgoraExplicit ? cachedAgoraAppId : null))
+        : (isAgoraExplicit ? cachedAgoraAppId : null);
 
     final String? agoraToken = sessionData != null
         ? (sessionData['agora_token']?.toString() ??
@@ -222,7 +241,7 @@ class StreamingService {
       final int agoraUid = rawUid is int ? rawUid : (int.tryParse(rawUid?.toString() ?? '0') ?? 0);
       final effectiveAppId = (agoraAppId != null && agoraAppId.isNotEmpty)
           ? agoraAppId
-          : 'c13c72df342d4a1386da678ba4c95f13';
+          : cachedAgoraAppId;
 
       final page = MaterialPageRoute(
         builder: (context) => AgoraCallScreen(
@@ -255,6 +274,7 @@ class StreamingService {
           model: model,
           callId: callId,
           channelName: channelName,
+          callType: callType,
           isFreeTrial: isFreeTrial,
           freeDurationSeconds: freeDurationSeconds,
           ratePerMinute: ratePerMinute,

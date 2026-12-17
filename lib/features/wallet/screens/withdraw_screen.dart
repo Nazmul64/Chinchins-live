@@ -32,8 +32,8 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
 
   String _accountType = 'Personal';
   int _userCoins = 0;
-  int _minCoins = 1000;
-  int _maxCoins = 100000;
+  int _minCoins = 100000;
+  int _maxCoins = 0; // 0 = Unlimited above 100,000 coins
   double _commissionPercent = 5.0;
   double _ratePerBdt = 10.0; // 10 coins = 1 BDT
   String _rateText = '100 Coins = ৳10.00 BDT (1 BDT = 10 Coins)';
@@ -76,8 +76,10 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
     final userData = data['user'] is Map ? data['user'] as Map<String, dynamic> : null;
     final methods = data['payment_methods'] is List ? List<Map<String, dynamic>>.from(data['payment_methods']) : <Map<String, dynamic>>[];
 
-    _minCoins = _parseInt(data['min_withdraw_coins'], 1000);
-    _maxCoins = _parseInt(data['max_withdraw_coins'], 100000);
+    final parsedMin = _parseInt(data['min_withdraw_coins'], 100000);
+    _minCoins = parsedMin < 100000 ? 100000 : parsedMin;
+    final parsedMax = _parseInt(data['max_withdraw_coins'], 0);
+    _maxCoins = (parsedMax > 0 && parsedMax <= _minCoins) ? 0 : parsedMax;
     _commissionPercent = _parseDouble(data['commission_percent'], 5.0);
     _ratePerBdt = _parseDouble(data['rate_per_bdt'], 10.0);
     if (_ratePerBdt <= 0) _ratePerBdt = 10.0;
@@ -190,7 +192,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
     String? error;
     if (coins < _minCoins) {
       error = 'Minimum withdrawal is $_minCoins Coins (৳${(_minCoins / _ratePerBdt).toStringAsFixed(0)})';
-    } else if (coins > _maxCoins) {
+    } else if (_maxCoins > 0 && coins > _maxCoins) {
       error = 'Maximum withdrawal is $_maxCoins Coins (৳${(_maxCoins / _ratePerBdt).toStringAsFixed(0)})';
     } else if (coins > _userCoins) {
       error = 'Insufficient balance! You have $_userCoins Coins';
@@ -238,6 +240,16 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
     if (coins <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please enter a valid amount of coins to cash out'), backgroundColor: Colors.redAccent),
+      );
+      return;
+    }
+
+    if (coins < _minCoins) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Minimum withdrawal is $_minCoins Coins.'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
       return;
     }
@@ -820,8 +832,8 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.8),
                         decoration: _inputDecoration(
-                          label: 'Coins Amount (Gems)',
-                          hint: 'e.g. 5000',
+                          label: 'Coins Amount (Min 100,000)',
+                          hint: 'e.g. 100000',
                           icon: Icons.diamond_rounded,
                         ),
                         validator: (val) {
@@ -832,7 +844,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                           if (entered < _minCoins) {
                             return 'Minimum withdrawal is $_minCoins Coins';
                           }
-                          if (entered > _maxCoins) {
+                          if (_maxCoins > 0 && entered > _maxCoins) {
                             return 'Maximum withdrawal is $_maxCoins Coins';
                           }
                           if (entered > _userCoins) {
@@ -843,16 +855,15 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                       ),
                       const SizedBox(height: 8),
 
-                      // Quick Preset Chips
+                      // Quick Preset Chips (100K+)
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          _buildQuickCoinChip(1000),
-                          _buildQuickCoinChip(5000),
-                          _buildQuickCoinChip(10000),
-                          _buildQuickCoinChip(20000),
-                          _buildQuickCoinChip(50000),
+                          _buildQuickCoinChip(100000),
+                          _buildQuickCoinChip(200000),
+                          _buildQuickCoinChip(500000),
+                          _buildQuickCoinChip(1000000),
                           _buildAllCoinsChip(),
                         ],
                       ),

@@ -139,9 +139,7 @@ class LiveGiftReverbService {
       final channelNames = [
         'party.$cleanStreamId',
         'party-room.$cleanStreamId',
-        'presence-party.$cleanStreamId',
         'stream.$cleanStreamId',
-        'presence-stream.$cleanStreamId',
         'live-stream.$cleanStreamId',
         'live-room.$cleanStreamId',
       ];

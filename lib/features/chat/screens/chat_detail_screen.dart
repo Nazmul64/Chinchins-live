@@ -47,10 +47,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final AudioRecorder _audioRecorder = AudioRecorder();
 
   List<ChatMessage> _messages = [];
-  String _myUserId = '5';
+  String _myUserId = '';
   int _freeMessagesRemaining = 5;
   bool _isLoadingMessages = false;
   Timer? _realtimePollTimer;
+  int _chatPollTick = 0;
   StreamSubscription? _directMessageSub;
 
   // Partner Profile & Moderation State
@@ -190,11 +191,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
 
   void _startRealtimePolling() {
     _realtimePollTimer?.cancel();
-    // Refresh chat messages in real time every 3.5s
-    _realtimePollTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
-      if (mounted && !_isRecording) {
-        _loadServerMessages(silent: true);
-      }
+    _chatPollTick = 0;
+    // Poll every 4s when WebSocket is disconnected; light 12s sync when WebSocket is connected
+    _realtimePollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _chatPollTick++;
+      if (!mounted || _isRecording) return;
+      if (SignalingService().isConnected && (_chatPollTick % 3 != 0)) return;
+      _loadServerMessages(silent: true);
     });
   }
 

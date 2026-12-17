@@ -5,6 +5,7 @@ import '../../../core/models/model_profile.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/notification_api_service.dart';
+import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../widgets/chat_thread_tile.dart';
@@ -26,6 +27,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   List<ModelProfile> _liveHosts = [];
   bool _isLoading = true;
   Timer? _realtimePollTimer;
+  StreamSubscription? _directMsgSub;
 
   @override
   void initState() {
@@ -35,6 +37,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _loadConversations(initial: _threads.isEmpty);
     _loadLiveHosts();
     _startRealtimePolling();
+    _directMsgSub = SignalingService().onDirectMessageReceived.listen((_) {
+      if (mounted) {
+        _loadConversations(silent: true);
+      }
+    });
   }
 
   void _loadFromCache() {
@@ -47,14 +54,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   void dispose() {
+    _directMsgSub?.cancel();
     _realtimePollTimer?.cancel();
     super.dispose();
   }
 
   void _startRealtimePolling() {
     _realtimePollTimer?.cancel();
-    // Real-time polling every 3.5 seconds to refresh incoming messages & auto-greetings
-    _realtimePollTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+    // Refresh inbox every 15s (real-time updates arrive instantly via SignalingService)
+    _realtimePollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) {
         _loadConversations(silent: true);
       }

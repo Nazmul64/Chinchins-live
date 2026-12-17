@@ -4,10 +4,10 @@ class ApiConstants {
   static const String baseUrl = 'https://chinchins.live/api';
 
   // WebSocket / Reverb Config
-  static const String reverbHost = 'ws.chinchins.live';
+  static const String reverbHost = 'chinchins.live';
   static const int reverbPort = 443;
   static const String reverbScheme = 'https';
-  static const String reverbKey = 'chinchins_app_key';
+  static const String reverbKey = 'chinchins-key';
 
   // Auth endpoints
   static String get register => '$baseUrl/auth/register';

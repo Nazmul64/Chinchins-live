@@ -3,7 +3,7 @@ class AppConfig {
   static const String baseUrl = 'https://chinchins.live/api';
 
   // WebSocket & Reverb (Pusher) Credentials
-  static const String reverbAppKey = 'chinchins_key_2026';
+  static const String reverbAppKey = 'chinchins-key';
   static const String reverbHost = 'chinchins.live';
   static const int reverbPort = 443;
   static const int reverbWsPort = 8080;

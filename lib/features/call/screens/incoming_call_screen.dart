@@ -257,6 +257,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
     await CallSoundManager.stopRingtone();
     CallkitService.endAllCalls();
+    StreamingService.isCallActive = false;
 
     if (widget.callId != null) {
       await CallApiService.rejectCall(

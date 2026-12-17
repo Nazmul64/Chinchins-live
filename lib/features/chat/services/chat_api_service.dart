@@ -186,12 +186,9 @@ class ChatApiService {
 
         if (voiceFile != null && voiceFile.existsSync()) {
           request.files.add(await http.MultipartFile.fromPath('voice_file', voiceFile.path));
-          request.files.add(await http.MultipartFile.fromPath('file', voiceFile.path));
         }
         if (imageFile != null && imageFile.existsSync()) {
           request.files.add(await http.MultipartFile.fromPath('image', imageFile.path));
-          request.files.add(await http.MultipartFile.fromPath('image_file', imageFile.path));
-          request.files.add(await http.MultipartFile.fromPath('file', imageFile.path));
         }
 
         var streamedResponse = await request.send().timeout(const Duration(seconds: 15));

@@ -72,7 +72,7 @@ class LiveKitService {
           ),
         ),
         defaultVideoPublishOptions: VideoPublishOptions(
-          simulcast: false, // Ensure full quality without network drops
+          simulcast: true, // Adaptive quality for smooth playback on mobile networks
           videoCodec: 'H264', // TikTok / BIGO standard hardware codec
           videoEncoding: VideoEncoding(
             maxBitrate: 2500 * 1000,

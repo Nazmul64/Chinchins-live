@@ -33,6 +33,7 @@ class VideoCallScreen extends StatefulWidget {
   final ModelProfile model;
   final int? callId;
   final String? channelName;
+  final String callType;
   final bool isFreeTrial;
   final int freeDurationSeconds;
   final int ratePerMinute;
@@ -45,6 +46,7 @@ class VideoCallScreen extends StatefulWidget {
     required this.model,
     this.callId,
     this.channelName,
+    this.callType = 'video',
     this.isFreeTrial = false,
     this.freeDurationSeconds = 16,
     this.ratePerMinute = 100,
@@ -266,8 +268,9 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
         await AudioManager.instance.setSpeakerOutputPreferred(true);
       } catch (_) {}
 
-      await PermissionHelper.requestCallPermissions();
-      ForegroundTaskService.enterCallMode(isVideo: true);
+      final bool isAudioOnly = widget.callType.toLowerCase() == 'audio';
+      await PermissionHelper.requestCallPermissions(isAudioOnly: isAudioOnly);
+      ForegroundTaskService.enterCallMode(isVideo: !isAudioOnly);
 
       _liveKitRoom = Room(
         roomOptions: const RoomOptions(
@@ -394,9 +397,11 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       }
       await _liveKitRoom!.connect(livekitUrl, token);
 
-      // ⚡ Mandate 1: Immediately enable and publish microphone and camera tracks
+      // ⚡ Mandate 1: Immediately enable and publish microphone (and camera for video calls)
       await _liveKitRoom!.localParticipant?.setMicrophoneEnabled(true);
-      await _liveKitRoom!.localParticipant?.setCameraEnabled(true);
+      if (widget.callType.toLowerCase() != 'audio') {
+        await _liveKitRoom!.localParticipant?.setCameraEnabled(true);
+      }
 
       _updateLocalLiveKitVideoTrack();
 
@@ -506,7 +511,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     final res = await CallApiService.initiateCall(
       receiverId: widget.model.id,
       receiverAccountId: widget.model.accountId,
-      callType: 'video',
+      callType: widget.callType,
       channelName: _channelName,
       ratePerMinute: _ratePerMinute,
       isFreeTrial: widget.isFreeTrial,
@@ -948,9 +953,10 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   }
 
   Future<void> _initWebRTCMediaAndFlow() async {
-    final success = await _webrtcService.initializeMedia();
+    final bool isAudioOnly = widget.callType.toLowerCase() == 'audio';
+    final success = await _webrtcService.initializeMedia(isAudioOnly: isAudioOnly);
     if (!mounted) return;
-    if (success) ForegroundTaskService.enterCallMode(isVideo: true);
+    if (success) ForegroundTaskService.enterCallMode(isVideo: !isAudioOnly);
     setState(() {
       _isCameraReady = success;
     });

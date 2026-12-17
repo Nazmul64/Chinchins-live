@@ -283,28 +283,15 @@ class SignalingService {
       await _subscribeToChannel('private-user.$uIdStr', isPrivate: true);
       await _subscribeToChannel('user.$uIdStr', isPrivate: false);
       await _subscribeToChannel('calls.$uIdStr', isPrivate: false);
-      await _subscribeToChannel('private-calls.$uIdStr', isPrivate: true);
       await _subscribeToChannel('call.$uIdStr', isPrivate: false);
-      await _subscribeToChannel('private-call.$uIdStr', isPrivate: true);
-      await _subscribeToChannel('user-calls.$uIdStr', isPrivate: false);
-      await _subscribeToChannel('private-user-calls.$uIdStr', isPrivate: true);
     }
 
     if (accountId != null) {
       final accIdStr = accountId.toString().trim();
       if (accIdStr.isNotEmpty && accIdStr != uIdStr) {
         await _subscribeToChannel('user-chat.$accIdStr', isPrivate: false);
-        await _subscribeToChannel('private-user-chat.$accIdStr', isPrivate: true);
-        await _subscribeToChannel('chat.$accIdStr', isPrivate: false);
-        await _subscribeToChannel('private-chat.$accIdStr', isPrivate: true);
-        await _subscribeToChannel('private-user.$accIdStr', isPrivate: true);
         await _subscribeToChannel('user.$accIdStr', isPrivate: false);
         await _subscribeToChannel('calls.$accIdStr', isPrivate: false);
-        await _subscribeToChannel('private-calls.$accIdStr', isPrivate: true);
-        await _subscribeToChannel('call.$accIdStr', isPrivate: false);
-        await _subscribeToChannel('private-call.$accIdStr', isPrivate: true);
-        await _subscribeToChannel('user-calls.$accIdStr', isPrivate: false);
-        await _subscribeToChannel('private-user-calls.$accIdStr', isPrivate: true);
       }
     }
   }

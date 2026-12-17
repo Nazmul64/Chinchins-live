@@ -3,7 +3,7 @@ import '../constants/api_constants.dart';
 class AppConfig {
   static const String appName = 'Chinchins Live';
   static String get baseUrl => ApiConstants.baseUrl;
-  static const String reverbAppKey = 'chinchins_app_key';
+  static const String reverbAppKey = 'chinchins-key';
   static const String reverbHost = 'chinchins.live';
   static const int reverbWsPort = 8080;
   static const int reverbWssPort = 443;

@@ -39,6 +39,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _currentIndex = 0;
   Timer? _heartbeatTimer;
+  Timer? _incomingCallPollTimer;
+  bool _isCheckingIncomingCall = false;
+  int _incomingPollTick = 0;
   StreamSubscription? _wsIncomingCallSub;
   StreamSubscription? _wsEndedSub;
   StreamSubscription? _wsCancelledSub;
@@ -59,6 +62,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     super.initState();
     ChatApiService.getConversations();
     _initWebSocketSignaling();
+    _startIncomingCallFallbackPolling();
     _startUserHeartbeat();
     _initAppServices();
   }
@@ -103,14 +107,40 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
       // 📞 Initialize CallKit actions
       CallkitService.init(
-        onAccept: (data) {
+        onAccept: (data) async {
           final dynamic rawCallId = data['call_id'] ?? data['id'];
           final int? cId = rawCallId is int ? rawCallId : int.tryParse(rawCallId?.toString() ?? '');
+          final String? chName = data['channel_name']?.toString() ?? data['room_name']?.toString();
+          Map<String, dynamic>? acceptData;
           if (cId != null && cId > 0) {
-            CallApiService.acceptCall(callId: cId, channelName: data['channel_name']?.toString());
+            acceptData = await CallApiService.acceptCall(callId: cId, channelName: chName);
           }
+          if (!mounted) return;
+          final navContext = ChinchinsLiveApp.navigatorKey.currentContext ?? context;
+          if (!navContext.mounted) return;
+          final callerModel = ModelProfile.fromJson({
+            'id': (data['caller_id'] ?? data['caller']?['id'] ?? '').toString(),
+            'account_id': (data['caller_account_id'] ?? data['caller']?['account_id'] ?? '').toString(),
+            'name': (data['caller_name'] ?? data['caller']?['name'] ?? 'Chinchins User').toString(),
+            'avatar': (data['caller_avatar'] ?? data['caller']?['avatar'] ?? 'https://chinchins.live/uploads/app/logo.png').toString(),
+            'video_call_rate': data['rate_per_minute'] ?? 100,
+          });
+          StreamingService.startDynamicCall(
+            context: navContext,
+            model: callerModel,
+            callId: cId,
+            channelName: chName ?? 'incoming_call_${cId ?? DateTime.now().millisecondsSinceEpoch}',
+            callType: (data['call_type'] ?? 'video').toString(),
+            isFreeTrial: data['is_free_trial'] == true,
+            freeDurationSeconds: data['free_duration_seconds'] is int ? data['free_duration_seconds'] as int : 16,
+            ratePerMinute: data['rate_per_minute'] is int ? data['rate_per_minute'] as int : 100,
+            isIncoming: true,
+            initialSessionData: acceptData ?? data,
+          );
         },
         onDecline: (data) {
+          StreamingService.isCallActive = false;
+          _activeIncomingCallId = null;
           final dynamic rawCallId = data['call_id'] ?? data['id'];
           final int? cId = rawCallId is int ? rawCallId : int.tryParse(rawCallId?.toString() ?? '');
           if (cId != null && cId > 0) {
@@ -177,6 +207,28 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// Fallback incoming call polling so calls arrive reliably even if WebSocket is disconnected/delayed
+  void _startIncomingCallFallbackPolling() {
+    _incomingCallPollTimer?.cancel();
+    _incomingPollTick = 0;
+    _incomingCallPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      _incomingPollTick++;
+      if (!mounted || StreamingService.isCallActive || _isCheckingIncomingCall) return;
+      // When WebSocket is connected, only run a safety check every ~12s (every 4th tick)
+      if (SignalingService().isConnected && (_incomingPollTick % 4 != 0)) return;
+      _isCheckingIncomingCall = true;
+      try {
+        final incoming = await CallApiService.checkIncomingCall();
+        if (incoming != null && mounted && !StreamingService.isCallActive) {
+          _handleIncomingCallData(incoming);
+        }
+      } catch (_) {
+      } finally {
+        _isCheckingIncomingCall = false;
+      }
+    });
   }
 
   /// Keep user presence online so incoming calls can be routed reliably
@@ -388,6 +440,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   void dispose() {
     _heartbeatTimer?.cancel();
+    _incomingCallPollTimer?.cancel();
     _wsIncomingCallSub?.cancel();
     _wsEndedSub?.cancel();
     _wsCancelledSub?.cancel();

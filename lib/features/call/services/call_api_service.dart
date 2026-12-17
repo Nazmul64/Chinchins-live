@@ -8,6 +8,7 @@ import '../../../core/services/hive_cache_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../auth/services/auth_api_service.dart';
 import 'call_sound_manager.dart';
+import 'streaming_service.dart';
 
 class CallApiService {
   static Future<Map<String, dynamic>?> getCallSettings() async {
@@ -58,6 +59,7 @@ class CallApiService {
                 incomingUrl: inUrl?.toString(),
                 outgoingUrl: outUrl?.toString(),
               );
+              StreamingService.syncDriverFromConfig(callConfig);
 
               return callConfig;
             }
@@ -241,7 +243,7 @@ class CallApiService {
             if (raw is Map<String, dynamic>) localDecoded = raw;
           } catch (_) {}
 
-          if (res.statusCode == 200 || res.statusCode == 201 || res.statusCode == 402) {
+          if (res.statusCode == 200 || res.statusCode == 201 || res.statusCode == 402 || res.statusCode == 400 || res.statusCode == 401 || res.statusCode == 403 || res.statusCode == 422) {
             response = res;
             decoded = localDecoded;
             break;
@@ -352,8 +354,16 @@ class CallApiService {
           'channel_name': dataMap['channel_name'] ?? dataMap['room_name'] ?? decoded['channel_name'] ?? decoded['room_name'] ?? autoRoomName,
           'room_name': dataMap['room_name'] ?? dataMap['channel_name'] ?? decoded['room_name'] ?? decoded['channel_name'] ?? autoRoomName,
           'rate_per_minute': dataMap['rate_per_minute'] ?? decoded['rate_per_minute'] ?? 100,
-          'token': dataMap['token'] ?? dataMap['livekit_token'] ?? decoded['token'] ?? decoded['livekit_token'],
-          'livekit_token': dataMap['livekit_token'] ?? dataMap['token'] ?? decoded['livekit_token'] ?? decoded['token'],
+          'token': dataMap['token'] ?? dataMap['agora_token'] ?? dataMap['livekit_token'] ?? decoded['token'] ?? decoded['agora_token'] ?? decoded['livekit_token'],
+          'agora_token': dataMap['agora_token'] ?? decoded['agora_token'],
+          'agora_app_id': dataMap['agora_app_id'] ?? decoded['agora_app_id'],
+          'agora_uid': dataMap['agora_uid'] ?? dataMap['uid'] ?? decoded['agora_uid'] ?? decoded['uid'],
+          'uid': dataMap['uid'] ?? dataMap['agora_uid'] ?? decoded['uid'] ?? decoded['agora_uid'],
+          'is_temp_token': dataMap['is_temp_token'] == true || decoded['is_temp_token'] == true,
+          'is_agora': dataMap['is_agora'] == true || decoded['is_agora'] == true || dataMap['driver'] == 'agora' || decoded['driver'] == 'agora',
+          'driver': dataMap['driver'] ?? decoded['driver'],
+          'active_driver': dataMap['active_driver'] ?? decoded['active_driver'],
+          'livekit_token': dataMap['livekit_token'] ?? decoded['livekit_token'],
           'livekit_url': dataMap['livekit_url'] ?? decoded['livekit_url'] ?? 'wss://chinchins.live/livekit',
           'dial_tone_url': outToneUrl,
           'outgoing_ringtone_url': outToneUrl,
@@ -721,10 +731,8 @@ class CallApiService {
 
       final endpoints = [
         ApiConstants.callAccept,
-        '${ApiConstants.baseUrl}/call/accept',
         '${ApiConstants.baseUrl}/calls/$parsedCallId/accept',
         '${ApiConstants.baseUrl}/call/answer',
-        '${ApiConstants.baseUrl}/call/receive',
       ];
 
       for (final endpoint in endpoints) {
