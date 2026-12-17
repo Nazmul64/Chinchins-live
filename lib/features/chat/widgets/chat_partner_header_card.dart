@@ -25,7 +25,7 @@ class ChatPartnerHeaderCard extends StatelessWidget {
     this.genderText = 'Female',
     this.genderIcon = '♀',
     this.levelText = 'Lv. 5',
-    this.greetingText = 'Hey handsome! Thanks for visiting my profile ❤️',
+    this.greetingText = '',
     this.onTap,
     this.onCallTap,
   });
@@ -40,7 +40,7 @@ class ChatPartnerHeaderCard extends StatelessWidget {
     final lvl = (levelText != null && levelText!.isNotEmpty) ? levelText! : 'Lv. 5';
     final quote = (greetingText != null && greetingText!.isNotEmpty)
         ? greetingText!
-        : 'Hey handsome! Thanks for visiting my profile ❤️';
+        : '';
 
     return GestureDetector(
       onTap: onTap,

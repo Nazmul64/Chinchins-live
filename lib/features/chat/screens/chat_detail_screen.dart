@@ -63,7 +63,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   String _partnerGender = 'Female';
   String _partnerGenderIcon = '♀';
   String _partnerLevel = 'Lv. 5';
-  String _partnerGreeting = 'Hey handsome! Thanks for visiting my profile ❤️';
+  String _partnerGreeting = '';
   String _partnerAvatar = '';
   bool _showEmojiStrip = false;
   int _videoCallRate = 100;
