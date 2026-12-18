@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_constants.dart';
 import '../utils/app_logger.dart';
 import '../../features/auth/services/auth_api_service.dart';
+import 'firebase_push_service.dart';
 
 class DeviceRegistrationService {
   static const String _prefKeyDeviceId = 'app_unique_device_id';
@@ -54,9 +55,20 @@ class DeviceRegistrationService {
           savedUser?['account_id'];
 
       final deviceId = await getOrCreateDeviceId();
-      final activeFcmToken = fcmToken ??
-          (await getFcmToken()) ??
-          'chinchins_push_token_${deviceId.substring(0, 8)}';
+      final realToken = await FirebasePushService.getRealFcmToken();
+      final activeFcmToken = FirebasePushService.isValidFcmToken(fcmToken)
+          ? fcmToken!
+          : (realToken ?? '');
+
+      if (activeFcmToken.isEmpty) {
+        return null;
+      }
+
+      // Also sync directly to /api/update-fcm-token so Laravel Admin Panel & push engine get the real token
+      FirebasePushService.syncTokenToBackend(
+        explicitToken: activeFcmToken,
+        userId: effectiveUserId,
+      );
 
       String deviceType = 'android';
       if (Platform.isIOS) {
@@ -122,10 +134,14 @@ class DeviceRegistrationService {
   }) async {
     try {
       final token = await AuthApiService.getToken();
-      final deviceId = await getOrCreateDeviceId();
-      final activeFcmToken = fcmToken ??
-          (await getFcmToken()) ??
-          'chinchins_push_token_${deviceId.substring(0, 8)}';
+      final realToken = await FirebasePushService.getRealFcmToken();
+      final activeFcmToken = FirebasePushService.isValidFcmToken(fcmToken)
+          ? fcmToken!
+          : (realToken ?? '');
+
+      if (activeFcmToken.isEmpty) {
+        return {'success': false, 'message': 'Waiting for real FCM token'};
+      }
 
       String deviceType = 'android';
       if (Platform.isIOS) {

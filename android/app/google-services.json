@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "69172625697",
+    "project_id": "chinchinslive",
+    "storage_bucket": "chinchinslive.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:69172625697:android:c501e57d87c92208ff7e60",
+        "android_client_info": {
+          "package_name": "com.chinchins.chinchins_live"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB-2UBk88PDj4Bz4xncNSD_y4HvkChLXts"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

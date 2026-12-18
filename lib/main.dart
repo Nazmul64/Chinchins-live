@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core/services/app_cache_service.dart';
 import 'core/services/customer_profile_icon_service.dart';
+import 'core/services/firebase_push_service.dart';
 import 'core/services/foreground_task_service.dart';
 import 'core/services/fast_api_client.dart';
 import 'core/services/hive_cache_service.dart';
@@ -15,6 +16,9 @@ import 'features/auth/screens/splash_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLogger.navigatorKey = ChinchinsLiveApp.navigatorKey;
+
+  // ⚡ Initialize Firebase Core & Messaging (Real FCM Push Notifications)
+  await FirebasePushService.init();
 
   // ⚡ Initialize Foreground Task & CallKit for background VPS calling
   ForegroundTaskService.init();

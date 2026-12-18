@@ -7,6 +7,7 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/device_registration_service.dart';
+import '../../../core/services/firebase_push_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/app_cache_service.dart';
 import '../../../core/services/app_preloader.dart';
@@ -55,7 +56,7 @@ class AuthApiService {
           : (cleanFirst.isNotEmpty ? cleanFirst : derivedName);
 
       final deviceId = await DeviceRegistrationService.getOrCreateDeviceId();
-      final fcmToken = await DeviceRegistrationService.getFcmToken() ?? 'chinchins_push_token_${deviceId.substring(0, 8)}';
+      final fcmToken = await FirebasePushService.getRealFcmToken() ?? '';
       String deviceType = 'android';
       if (Platform.isIOS) {
         deviceType = 'ios';
@@ -204,7 +205,7 @@ class AuthApiService {
     try {
       final cleanId = identifier.trim();
       final deviceId = await DeviceRegistrationService.getOrCreateDeviceId();
-      final fcmToken = await DeviceRegistrationService.getFcmToken() ?? 'chinchins_push_token_${deviceId.substring(0, 8)}';
+      final fcmToken = await FirebasePushService.getRealFcmToken() ?? '';
       String deviceType = 'android';
       if (Platform.isIOS) {
         deviceType = 'ios';
