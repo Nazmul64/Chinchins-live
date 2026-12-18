@@ -8,6 +8,7 @@ import '../../../core/models/gift_item.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../widgets/gifts_received_card.dart';
 import 'level_progression_screen.dart';
 import '../../call/screens/live_room_screen.dart';
@@ -1071,8 +1072,60 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                         color: Colors.black45,
                       ),
                       child: IconButton(
-                        icon: const Icon(Icons.more_horiz_rounded, color: Colors.white, size: 22),
-                        onPressed: _showRechargeSheet,
+                        icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 22),
+                        tooltip: 'More options',
+                        onPressed: () {
+                          showModalBottomSheet(
+                            context: context,
+                            backgroundColor: const Color(0xFF1B182C),
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                            ),
+                            builder: (sheetCtx) => SafeArea(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ListTile(
+                                    leading: const Icon(Icons.flag_outlined, color: Color(0xFFFF5252)),
+                                    title: Text(
+                                      'Report ${model.name}',
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                    ),
+                                    subtitle: const Text(
+                                      'Child safety, abuse, or inappropriate content',
+                                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                                    ),
+                                    onTap: () {
+                                      Navigator.pop(sheetCtx);
+                                      SafetyReportSheet.show(
+                                        context,
+                                        targetType: 'user',
+                                        reportedUserId: int.tryParse(model.id),
+                                        targetId: int.tryParse(model.id),
+                                        targetLabel: model.name,
+                                      );
+                                    },
+                                  ),
+                                  const Divider(color: Colors.white12, height: 1),
+                                  ListTile(
+                                    leading: const Icon(Icons.diamond_outlined, color: Colors.amber),
+                                    title: const Text('Recharge Gems', style: TextStyle(color: Colors.white)),
+                                    onTap: () {
+                                      Navigator.pop(sheetCtx);
+                                      _showRechargeSheet();
+                                    },
+                                  ),
+                                  const Divider(color: Colors.white12, height: 1),
+                                  ListTile(
+                                    leading: const Icon(Icons.close_rounded, color: Colors.white60),
+                                    title: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+                                    onTap: () => Navigator.pop(sheetCtx),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],

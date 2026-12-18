@@ -16,6 +16,7 @@ import '../widgets/gift_picker_modal.dart';
 import '../widgets/animated_in_chat_gift_button.dart';
 import '../widgets/chat_partner_header_card.dart';
 import '../widgets/report_user_modal.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../services/chat_api_service.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../call/services/call_api_service.dart';
@@ -831,7 +832,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
             ),
             const Divider(color: Colors.white12, height: 1),
             ListTile(
-              leading: const Icon(Icons.flag_outlined, color: Colors.amber),
+              leading: const Icon(Icons.flag_outlined, color: Color(0xFFFF5252)),
               title: Text(
                 'Report ${widget.thread.name}',
                 style: const TextStyle(
@@ -841,15 +842,17 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                 ),
               ),
               subtitle: const Text(
-                'Report harassment, fraud, or inappropriate behavior',
+                'Report child safety, harassment, fraud, or inappropriate behavior',
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               onTap: () {
                 Navigator.pop(ctx);
-                ReportUserModal.show(
+                SafetyReportSheet.show(
                   context,
-                  reportedUserId: widget.thread.modelId,
-                  partnerName: widget.thread.name,
+                  targetType: 'chat_message',
+                  reportedUserId: int.tryParse(widget.thread.modelId),
+                  targetId: int.tryParse(widget.thread.id),
+                  targetLabel: widget.thread.name,
                 );
               },
             ),

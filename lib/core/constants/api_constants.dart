@@ -30,6 +30,7 @@ class ApiConstants {
   static String get appTerms => '$baseUrl/app/terms';
   static String get appPrivacy => '$baseUrl/app/privacy-policy';
   static String get appAbout => '$baseUrl/app/about';
+  static String get safetyReports => '$baseUrl/reports';
 
   // Feed / Home / Search endpoints
   static String get countries => '$baseUrl/countries';

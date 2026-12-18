@@ -29,6 +29,7 @@ import '../widgets/in_call_chat_overlay.dart';
 import '../widgets/in_call_gift_sheet.dart';
 import '../widgets/gift_animation_overlay.dart';
 import '../widgets/call_end_confirmation_dialog.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 
 class VideoCallScreen extends StatefulWidget {
   final ModelProfile model;
@@ -1866,14 +1867,43 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                                   ),
                                 ],
                               ),
-                              child: const Icon(
-                                Icons.call_end_rounded,
-                                color: Colors.white,
-                                size: 24,
+                                child: const Icon(
+                                  Icons.call_end_rounded,
+                                  color: Colors.white,
+                                  size: 24,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 10),
+                            GestureDetector(
+                              onTap: () {
+                                SafetyReportSheet.show(
+                                  context,
+                                  targetType: 'video_call',
+                                  targetId: widget.callId,
+                                  reportedUserId: int.tryParse(widget.model.id),
+                                  targetLabel: widget.model.name,
+                                );
+                              },
+                              child: Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  border: Border.all(
+                                    color: const Color(0xFFFF5252),
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.flag_outlined,
+                                  color: Color(0xFFFF8A80),
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ],
                       ),
                     ],
                   ),

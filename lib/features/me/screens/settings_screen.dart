@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../auth/widgets/logout_confirmation_dialog.dart';
 import 'about_us_screen.dart';
@@ -360,6 +361,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 MaterialPageRoute(builder: (context) => const BlocklistScreen()),
               );
             },
+          ),
+
+          // 3.5. Report a Problem / Safety Feedback (In-App Child Safety Compliance)
+          Container(
+            margin: const EdgeInsets.only(bottom: 2),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Colors.white10, width: 0.6),
+              ),
+            ),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              leading: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
+              title: const Text(
+                'Report a Problem / Safety Feedback',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+              onTap: () {
+                SafetyReportSheet.show(
+                  context,
+                  targetType: 'general_feedback',
+                );
+              },
+            ),
           ),
 
           // 4. Notification Sound Toggle

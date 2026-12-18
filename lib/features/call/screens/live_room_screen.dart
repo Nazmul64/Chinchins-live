@@ -16,6 +16,7 @@ import '../../../core/services/feature_permission_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/recharge_gems_sheet.dart';
@@ -2825,6 +2826,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 16),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+
+                    // Safety Report Button (In-App Child Safety Compliance)
+                    GestureDetector(
+                      onTap: () {
+                        SafetyReportSheet.show(
+                          context,
+                          targetType: 'live_room',
+                          targetId: int.tryParse(widget.liveId?.toString() ?? ''),
+                          reportedUserId: int.tryParse(widget.host.id),
+                          targetLabel: widget.host.name,
+                        );
+                      },
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF5252).withValues(alpha: 0.75),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.flag_outlined, color: Colors.white, size: 15),
                       ),
                     ),
                     const SizedBox(width: 3),

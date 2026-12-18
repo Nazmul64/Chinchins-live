@@ -32,6 +32,7 @@ import '../../bag/screens/my_bag_screen.dart';
 import '../../support/screens/admin_live_support_screen.dart';
 import 'settings_screen.dart';
 import 'feedback_screen.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 
 class MeScreen extends StatefulWidget {
   const MeScreen({super.key});
@@ -950,6 +951,41 @@ class _MeScreenState extends State<MeScreen> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 6.5. Report a Problem / Safety Feedback Tile (In-App Child Safety Compliance)
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1B1828),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFFF5252).withValues(alpha: 0.25)),
+                  ),
+                  child: ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF5252).withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
+                    ),
+                    title: const Text(
+                      'Report a Problem / Safety Feedback',
+                      style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Child safety & moderation support inside the app',
+                      style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+                    onTap: () {
+                      SafetyReportSheet.show(
+                        context,
+                        targetType: 'general_feedback',
                       );
                     },
                   ),

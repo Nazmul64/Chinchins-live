@@ -12,6 +12,7 @@ import '../../../core/services/live_gift_reverb_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/widgets/live_gift_animation_overlay.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../../../services/livekit_service.dart';
 import '../widgets/room_seat_widget.dart';
 import '../widgets/seat_requests_sheet.dart';
@@ -1462,22 +1463,27 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
           ),
           const SizedBox(width: 6),
 
-          // 3. 3-Dots Menu Button
+          // 3. 3-Dots Menu / Safety Report Button
           InkWell(
             onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('অতিরিক্ত অপশন ও রুম সেটিংস')),
+              SafetyReportSheet.show(
+                context,
+                targetType: 'live_room',
+                targetId: int.tryParse(_currentRoom.id),
+                reportedUserId: int.tryParse(_currentRoom.hostId),
+                targetLabel: _currentRoom.title,
               );
             },
             borderRadius: BorderRadius.circular(20),
             child: Container(
               width: 34,
               height: 34,
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E293B),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFF5252).withValues(alpha: 0.22),
                 shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFFF5252).withValues(alpha: 0.5)),
               ),
-              child: const Icon(Icons.more_horiz_rounded, color: Colors.white70, size: 18),
+              child: const Icon(Icons.flag_outlined, color: Color(0xFFFF8A80), size: 18),
             ),
           ),
           const SizedBox(width: 6),

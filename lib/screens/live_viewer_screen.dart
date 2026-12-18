@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../core/widgets/cached_image_loader.dart';
+import '../core/widgets/safety_report_sheet.dart';
 
 class LiveViewerScreen extends StatefulWidget {
   final String roomName;
@@ -267,6 +268,17 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> {
                           'LIVE',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.flag_outlined, color: Color(0xFFFF8A80)),
+                        tooltip: 'Report Live Room',
+                        onPressed: () {
+                          SafetyReportSheet.show(
+                            context,
+                            targetType: 'live_room',
+                            targetLabel: widget.hostName ?? widget.roomName,
+                          );
+                        },
                       ),
                       IconButton(
                         icon: const Icon(Icons.close, color: Colors.white),

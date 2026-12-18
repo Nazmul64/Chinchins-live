@@ -26,6 +26,7 @@ import '../widgets/in_call_profile_sheet.dart';
 import '../widgets/in_call_chat_overlay.dart';
 import '../widgets/in_call_gift_sheet.dart';
 import '../widgets/gift_animation_overlay.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 
 class ActiveAgoraCallSession {
   final String channelName;
@@ -1461,6 +1462,21 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                           icon: Icons.card_giftcard_rounded,
                           color: AppColors.neonPink.withValues(alpha: 0.35),
                           onTap: _showInCallRechargeSheet,
+                        ),
+
+                        // Safety Report Button (In-App Child Safety Compliance)
+                        _buildCircleButton(
+                          icon: Icons.flag_outlined,
+                          color: const Color(0xFFFF5252).withValues(alpha: 0.45),
+                          onTap: () {
+                            SafetyReportSheet.show(
+                              context,
+                              targetType: 'video_call',
+                              targetId: widget.callId,
+                              reportedUserId: int.tryParse(widget.model.id),
+                              targetLabel: widget.model.name,
+                            );
+                          },
                         ),
                       ],
                     ),

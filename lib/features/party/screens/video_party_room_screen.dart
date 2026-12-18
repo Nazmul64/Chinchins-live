@@ -11,6 +11,7 @@ import '../../../core/services/signaling_service.dart';
 import '../../../core/widgets/live_gift_animation_overlay.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/safety_report_sheet.dart';
 import '../widgets/invite_guests_modal.dart';
 import '../../chat/widgets/gift_picker_modal.dart';
 import '../../auth/services/auth_api_service.dart';
@@ -684,6 +685,21 @@ class _VideoPartyRoomScreenState extends State<VideoPartyRoomScreen> {
                             ),
                           ),
                         ),
+                      ),
+
+                      // Safety Report Button (In-App Child Safety Compliance)
+                      IconButton(
+                        icon: const Icon(Icons.flag_outlined, color: Color(0xFFFF8A80), size: 22),
+                        tooltip: 'Report Room / Safety Feedback',
+                        onPressed: () {
+                          SafetyReportSheet.show(
+                            context,
+                            targetType: 'live_room',
+                            targetId: int.tryParse(_currentRoom.id),
+                            reportedUserId: int.tryParse(_currentRoom.hostId),
+                            targetLabel: _currentRoom.title,
+                          );
+                        },
                       ),
 
                       // Close Room Button
