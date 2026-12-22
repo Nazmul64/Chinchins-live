@@ -289,4 +289,101 @@ class PlatformEngagementApiService {
     } catch (_) {}
     return [];
   }
+
+  /* ==================== APP LANGUAGES, REPORT REASONS, REPORTS & HELP CENTER ==================== */
+
+  static Future<List<Map<String, dynamic>>> getAppLanguages() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.appLanguages), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<Map<String, dynamic>>> getReportReasons() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.reportReasons), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<bool> submitContentReport({
+    required String reportType,
+    required String reasonText,
+    int? reasonId,
+    int? reportedUserId,
+    int? targetId,
+    String? targetPreview,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.submitReport),
+            headers: await _headers(),
+            body: jsonEncode({
+              'report_type': reportType,
+              'reason_text': reasonText,
+              if (reasonId != null) 'reason_id': reasonId,
+              if (reportedUserId != null) 'reported_user_id': reportedUserId,
+              if (targetId != null) 'target_id': targetId,
+              if (targetPreview != null) 'target_preview': targetPreview,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>> submitHelpTicket({
+    required String title,
+    required String description,
+    String contact = '',
+    File? attachment,
+  }) async {
+    try {
+      final headers = await _headers();
+      headers.remove('Content-Type');
+      final req = http.MultipartRequest('POST', Uri.parse(ApiConstants.helpSubmit));
+      req.headers.addAll(headers);
+      req.fields['title'] = title;
+      req.fields['description'] = description;
+      if (contact.isNotEmpty) req.fields['contact'] = contact;
+      if (attachment != null) {
+        req.files.add(await http.MultipartFile.fromPath('attachment', attachment.path));
+      }
+      final streamed = await req.send().timeout(const Duration(seconds: 25));
+      final body = await streamed.stream.bytesToString();
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Failed to submit ticket'};
+  }
+
+  static Future<List<Map<String, dynamic>>> getMyHelpTickets() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.helpMyTickets), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
 }

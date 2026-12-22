@@ -421,4 +421,9 @@ class ApiConstants {
   static String get liveHistory => '$baseUrl/live/history';
   static String get coinHistory => '$baseUrl/wallet/coin-history';
   static String get coinPlans => '$baseUrl/coin-plans';
+  static String get appLanguages => '$baseUrl/app-languages';
+  static String get reportReasons => '$baseUrl/report-reasons';
+  static String get submitReport => '$baseUrl/reports/submit';
+  static String get helpSubmit => '$baseUrl/help/submit';
+  static String get helpMyTickets => '$baseUrl/help/my-tickets';
 }

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -89,6 +90,55 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     if (result['status'] == true) {
       _loadFeeds();
     }
+  }
+
+  Future<void> _showReportReasonPicker({
+    required String reportType,
+    required int targetId,
+    int? reportedUserId,
+    String? preview,
+  }) async {
+    final reasons = await PlatformEngagementApiService.getReportReasons();
+    if (!mounted) return;
+    final list = reasons.isNotEmpty
+        ? reasons
+        : [
+            {'id': null, 'title': 'Spam or Scam'},
+            {'id': null, 'title': 'Abusive Language'},
+            {'id': null, 'title': 'Sexual Content'},
+            {'id': null, 'title': 'Other'},
+          ];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF15112A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Select Report Reason', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 10),
+          ...list.map((r) => ListTile(
+                title: Text(r['title']?.toString() ?? 'Other', style: const TextStyle(color: Colors.white)),
+                trailing: const Icon(Icons.chevron_right, color: Colors.white54),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await PlatformEngagementApiService.submitContentReport(
+                    reportType: reportType,
+                    reasonText: r['title']?.toString() ?? 'Other',
+                    reasonId: r['id'] is int ? r['id'] as int : null,
+                    reportedUserId: reportedUserId,
+                    targetId: targetId,
+                    targetPreview: preview,
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report submitted to admin')));
+                  }
+                },
+              )),
+        ],
+      ),
+    );
   }
 
   Future<void> _openCommentsSheet(Map<String, dynamic> post) async {
@@ -250,16 +300,12 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                         )
                       : IconButton(
                           icon: const Icon(Icons.flag_outlined, color: Colors.white54),
-                          onPressed: () async {
-                            await PlatformEngagementApiService.flagContent(
-                              contentType: isShort ? 'short' : 'post',
-                              contentId: item['id'] as int,
-                              targetUserId: user['id'] as int?,
-                            );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reported to moderation')));
-                            }
-                          },
+                          onPressed: () => _showReportReasonPicker(
+                            reportType: isShort ? 'short' : 'post',
+                            targetId: item['id'] as int,
+                            reportedUserId: user['id'] as int?,
+                            preview: item['caption']?.toString() ?? item['code']?.toString(),
+                          ),
                         ),
                 ),
                 if ((item['thumbnail_url'] ?? item['media_url']) != null)
@@ -308,6 +354,14 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                         onPressed: () => _openCommentsSheet(item),
                         icon: const Icon(Icons.comment_outlined, color: Colors.white70, size: 20),
                         label: Text('${item['comments_count'] ?? 0}', style: const TextStyle(color: Colors.white70)),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: 'https://chinchins.live/social/${item['code'] ?? item['id']}'));
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Share link copied!')));
+                        },
+                        icon: const Icon(Icons.share_outlined, color: Colors.white70, size: 19),
+                        label: const Text('Share', style: TextStyle(color: Colors.white70)),
                       ),
                     ],
                   ),

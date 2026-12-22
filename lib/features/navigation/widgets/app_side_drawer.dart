@@ -15,6 +15,7 @@ import '../../store/screens/store_screen.dart';
 import '../../social/screens/social_feed_screen.dart';
 import '../../host/screens/host_center_screen.dart';
 import '../../wallet/screens/coin_history_screen.dart';
+import '../../support/screens/help_center_screen.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
 
 class AppSideDrawer extends StatefulWidget {
@@ -258,6 +259,19 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const CoinHistoryScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.help_outline_rounded,
+                    iconColor: const Color(0xFF06B6D4),
+                    title: 'Help Center & Support Tickets',
+                    subtitle: 'Submit issues with screenshots & track status',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const HelpCenterScreen()),
                       );
                     },
                   ),
