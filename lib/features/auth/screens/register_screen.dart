@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/gradient_button.dart';
 import '../../../core/services/country_service.dart';
+import '../../../core/services/platform_engagement_api_service.dart';
 import '../../navigation/screens/main_navigation_screen.dart';
 import '../../me/screens/terms_of_service_screen.dart';
 import '../../me/screens/privacy_policy_screen.dart';
@@ -38,6 +39,56 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _selectedCountry = CountryService.defaultCountry.name;
   String _countryCode = CountryService.defaultCountry.dialCode;
   String _countryFlag = CountryService.defaultCountry.flag;
+
+  // Dynamic App Languages loaded from Admin Panel (/api/app-languages)
+  List<Map<String, dynamic>> _appLanguages = [];
+  Map<String, dynamic>? _selectedLanguage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAppLanguages();
+  }
+
+  Future<void> _loadAppLanguages() async {
+    final langs = await PlatformEngagementApiService.getAppLanguages();
+    if (!mounted || langs.isEmpty) return;
+    final def = langs.firstWhere((l) => l['is_default'] == true, orElse: () => langs.first);
+    setState(() {
+      _appLanguages = langs;
+      _selectedLanguage = def;
+    });
+  }
+
+  void _showLanguagePicker() {
+    if (_appLanguages.isEmpty) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF15112A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => ListView.builder(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(14),
+        itemCount: _appLanguages.length,
+        itemBuilder: (_, i) {
+          final l = _appLanguages[i];
+          final flagUrl = l['flag_icon_url']?.toString() ?? '';
+          final isSel = _selectedLanguage?['code'] == l['code'];
+          return ListTile(
+            leading: flagUrl.isNotEmpty
+                ? ClipOval(child: Image.network(flagUrl, width: 30, height: 30, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.language, color: Colors.white)))
+                : const Icon(Icons.language, color: Colors.white),
+            title: Text('${l['title']} (${l['localized_title'] ?? l['code']})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            trailing: isSel ? const Icon(Icons.check_circle, color: AppColors.neonPink) : null,
+            onTap: () {
+              setState(() => _selectedLanguage = l);
+              Navigator.pop(ctx);
+            },
+          );
+        },
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -271,6 +322,59 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 18),
 
                 // Country / Region Field (with dedicated label & spacing)
+                if (_appLanguages.isNotEmpty) ...[
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          'Preferred Language',
+                          style: TextStyle(color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: _showLanguagePicker,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          height: 52,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: AppColors.cardDark.withValues(alpha: 0.9),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.cardBorder, width: 1),
+                          ),
+                          child: Row(
+                            children: [
+                              if ((_selectedLanguage?['flag_icon_url'] ?? '').toString().isNotEmpty)
+                                ClipOval(
+                                  child: Image.network(
+                                    _selectedLanguage!['flag_icon_url'].toString(),
+                                    width: 26,
+                                    height: 26,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(Icons.language, color: Colors.white, size: 22),
+                                  ),
+                                )
+                              else
+                                const Icon(Icons.language, color: Colors.white, size: 22),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '${_selectedLanguage?['title'] ?? 'English'} (${_selectedLanguage?['localized_title'] ?? 'EN'})',
+                                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

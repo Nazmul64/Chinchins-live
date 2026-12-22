@@ -426,4 +426,6 @@ class ApiConstants {
   static String get submitReport => '$baseUrl/reports/submit';
   static String get helpSubmit => '$baseUrl/help/submit';
   static String get helpMyTickets => '$baseUrl/help/my-tickets';
+  static String get activeAgencies => '$baseUrl/agencies/active';
+  static String get hostApply => '$baseUrl/host/apply';
 }

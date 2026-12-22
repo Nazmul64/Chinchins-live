@@ -386,4 +386,54 @@ class PlatformEngagementApiService {
     } catch (_) {}
     return [];
   }
+
+  static Future<List<Map<String, dynamic>>> getActiveAgencies() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.activeAgencies), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> submitHostApplication({
+    required String fullName,
+    int? agencyId,
+    String? country,
+    String? phone,
+    String? documentType,
+    String? note,
+    File? idProofFile,
+    File? videoProofFile,
+  }) async {
+    try {
+      final headers = await _headers();
+      headers.remove('Content-Type');
+      final req = http.MultipartRequest('POST', Uri.parse(ApiConstants.hostApply));
+      req.headers.addAll(headers);
+      req.fields['full_name'] = fullName;
+      if (agencyId != null) req.fields['agency_id'] = agencyId.toString();
+      if (country != null && country.isNotEmpty) req.fields['country'] = country;
+      if (phone != null && phone.isNotEmpty) req.fields['phone'] = phone;
+      if (documentType != null && documentType.isNotEmpty) req.fields['document_type'] = documentType;
+      if (note != null && note.isNotEmpty) req.fields['application_note'] = note;
+      if (idProofFile != null) {
+        req.files.add(await http.MultipartFile.fromPath('id_proof_file', idProofFile.path));
+      }
+      if (videoProofFile != null) {
+        req.files.add(await http.MultipartFile.fromPath('video_proof_file', videoProofFile.path));
+      }
+      final streamed = await req.send().timeout(const Duration(seconds: 40));
+      final body = await streamed.stream.bytesToString();
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Failed to submit host application'};
+  }
 }
