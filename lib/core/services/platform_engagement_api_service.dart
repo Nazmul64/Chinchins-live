@@ -1,0 +1,222 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:http/http.dart' as http;
+import '../constants/api_constants.dart';
+import '../../features/auth/services/auth_api_service.dart';
+
+class PlatformEngagementApiService {
+  static Future<Map<String, String>> _headers() async {
+    final token = await AuthApiService.getToken();
+    final savedUser = await AuthApiService.getSavedUser();
+    final userId = savedUser?['id']?.toString() ?? savedUser?['account_id']?.toString();
+    return {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      if (userId != null) 'X-User-Id': userId,
+    };
+  }
+
+  /* ==================== STORE (RIDE / THEME / FRAME) ==================== */
+
+  static Future<List<Map<String, dynamic>>> getStoreItems(String type) async {
+    try {
+      final url = type == 'ride'
+          ? ApiConstants.storeRides
+          : (type == 'theme' ? ApiConstants.storeThemes : ApiConstants.storeFrames);
+      final res = await http.get(Uri.parse(url), headers: await _headers()).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> purchaseStoreItem(int storeItemId) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.storePurchase),
+            headers: await _headers(),
+            body: jsonEncode({'store_item_id': storeItemId}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Purchase failed'};
+  }
+
+  /* ==================== REACTIONS & SUGGESTED MESSAGES ==================== */
+
+  static Future<List<Map<String, dynamic>>> getReactions() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.reactions), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<String>> getSuggestedMessages() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.suggestedMessages), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return (decoded['data'] as List)
+              .map((e) => (e is Map ? e['message_text'] : e)?.toString() ?? '')
+              .where((s) => s.isNotEmpty)
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /* ==================== SOCIAL MEDIA: POSTS & SHORTS ==================== */
+
+  static Future<List<Map<String, dynamic>>> getSocialFeed({required String type}) async {
+    try {
+      final url = type == 'short' ? ApiConstants.socialShorts : ApiConstants.socialPosts;
+      final res = await http.get(Uri.parse(url), headers: await _headers()).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> createSocialPost({
+    required String type,
+    required File mediaFile,
+    String caption = '',
+    String privacy = 'everyone',
+  }) async {
+    try {
+      final headers = await _headers();
+      headers.remove('Content-Type');
+      final req = http.MultipartRequest('POST', Uri.parse(ApiConstants.socialPosts));
+      req.headers.addAll(headers);
+      req.fields['type'] = type;
+      req.fields['caption'] = caption;
+      req.fields['privacy'] = privacy;
+      req.files.add(await http.MultipartFile.fromPath('media_file', mediaFile.path));
+      final streamed = await req.send().timeout(const Duration(seconds: 45));
+      final body = await streamed.stream.bytesToString();
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Upload failed'};
+  }
+
+  static Future<bool> deleteSocialPost(int postId) async {
+    try {
+      final res = await http
+          .delete(Uri.parse(ApiConstants.socialPostById(postId)), headers: await _headers())
+          .timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> toggleLike(int postId) async {
+    try {
+      final res = await http
+          .post(Uri.parse(ApiConstants.socialPostLike(postId)), headers: await _headers())
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(res.body));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<List<Map<String, dynamic>>> getComments(int postId) async {
+    try {
+      final res = await http
+          .get(Uri.parse(ApiConstants.socialPostComments(postId)), headers: await _headers())
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<bool> addComment(int postId, String text) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.socialPostComments(postId)),
+            headers: await _headers(),
+            body: jsonEncode({'comment': text}),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /* ==================== FAKE LIVE STREAMS & FLAGGING ==================== */
+
+  static Future<List<Map<String, dynamic>>> getFakeLiveStreams({String? streamType}) async {
+    try {
+      final uri = Uri.parse(ApiConstants.fakeLiveStreams).replace(
+        queryParameters: streamType != null ? {'stream_type': streamType} : null,
+      );
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<bool> flagContent({
+    required String contentType,
+    int? contentId,
+    int? targetUserId,
+    String reason = 'Inappropriate content',
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.flaggedContentReport),
+            headers: await _headers(),
+            body: jsonEncode({
+              'content_type': contentType,
+              if (contentId != null) 'content_id': contentId,
+              if (targetUserId != null) 'target_user_id': targetUserId,
+              'reason': reason,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+}

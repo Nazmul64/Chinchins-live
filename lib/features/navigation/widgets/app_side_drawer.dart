@@ -11,6 +11,8 @@ import '../../wallet/screens/wallet_screen.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../kyc/screens/kyc_verification_screen.dart';
 import '../../bag/screens/my_bag_screen.dart';
+import '../../store/screens/store_screen.dart';
+import '../../social/screens/social_feed_screen.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
 
 class AppSideDrawer extends StatefulWidget {
@@ -203,6 +205,32 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                     onTap: () {
                       Navigator.pop(context);
                       DailyCheckInDialog.show(context);
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.storefront_rounded,
+                    iconColor: const Color(0xFFEC4899),
+                    title: 'Store (Rides, Themes & Frames)',
+                    subtitle: 'Buy animated rides, room themes & avatar frames',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const StoreScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.ondemand_video_rounded,
+                    iconColor: const Color(0xFF38BDF8),
+                    title: 'Social Feed (Posts & Shorts)',
+                    subtitle: 'Share photos, short videos, likes & comments',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const SocialFeedScreen()),
+                      );
                     },
                   ),
                   _buildDrawerTile(

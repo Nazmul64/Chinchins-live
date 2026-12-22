@@ -15,6 +15,7 @@ import '../../wallet/widgets/in_call_recharge_gems_sheet.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/services/feature_permission_service.dart';
+import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/permission_helper.dart';
 import '../services/call_api_service.dart';
@@ -867,6 +868,15 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
             });
           }
         }
+      }
+      // Load admin-configured Suggested Messages dynamically
+      final suggested = await PlatformEngagementApiService.getSuggestedMessages();
+      if (suggested.isNotEmpty && mounted) {
+        setState(() {
+          _quickMessages
+            ..clear()
+            ..addAll(suggested);
+        });
       }
     } catch (_) {}
   }

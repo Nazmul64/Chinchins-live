@@ -399,4 +399,21 @@ class ApiConstants {
   // Admin-Controlled User Feature Permissions & Camera Filters
   static String get userFeatures => '$baseUrl/user/features';
   static String get cameraFiltersCatalog => '$baseUrl/camera-filters';
+
+  // Store (Rides, Themes, Avatar Frames), Reactions, Suggested Messages, Social Media & Fake Live
+  static String get storeItems => '$baseUrl/store/items';
+  static String get storeRides => '$baseUrl/store/rides';
+  static String get storeThemes => '$baseUrl/store/themes';
+  static String get storeFrames => '$baseUrl/store/frames';
+  static String get storePurchase => '$baseUrl/store/purchase';
+  static String get storeMyItems => '$baseUrl/store/my-items';
+  static String get reactions => '$baseUrl/reactions';
+  static String get suggestedMessages => '$baseUrl/suggested-messages';
+  static String get socialPosts => '$baseUrl/social/posts';
+  static String get socialShorts => '$baseUrl/social/shorts';
+  static String socialPostById(dynamic id) => '$baseUrl/social/posts/$id';
+  static String socialPostLike(dynamic id) => '$baseUrl/social/posts/$id/like';
+  static String socialPostComments(dynamic id) => '$baseUrl/social/posts/$id/comments';
+  static String get fakeLiveStreams => '$baseUrl/live/fake-streams';
+  static String get flaggedContentReport => '$baseUrl/flagged-content/report';
 }
