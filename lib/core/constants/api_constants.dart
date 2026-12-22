@@ -428,4 +428,5 @@ class ApiConstants {
   static String get helpMyTickets => '$baseUrl/help/my-tickets';
   static String get activeAgencies => '$baseUrl/agencies/active';
   static String get hostApply => '$baseUrl/host/apply';
+  static String get currencies => '$baseUrl/currencies';
 }

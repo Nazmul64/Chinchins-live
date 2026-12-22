@@ -44,10 +44,65 @@ class _RegisterScreenState extends State<RegisterScreen> {
   List<Map<String, dynamic>> _appLanguages = [];
   Map<String, dynamic>? _selectedLanguage;
 
+  // Dynamic Currencies loaded from Admin Panel (/api/currencies)
+  List<Map<String, dynamic>> _currencies = [];
+  Map<String, dynamic>? _selectedCurrency;
+
   @override
   void initState() {
     super.initState();
     _loadAppLanguages();
+    _loadCurrencies();
+  }
+
+  Future<void> _loadCurrencies() async {
+    final list = await PlatformEngagementApiService.getCurrencies();
+    if (!mounted || list.isEmpty) return;
+    final def = list.firstWhere((c) => c['is_default'] == true, orElse: () => list.first);
+    setState(() {
+      _currencies = list;
+      _selectedCurrency = def;
+    });
+  }
+
+  void _showCurrencyPicker() {
+    if (_currencies.isEmpty) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF15112A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => ListView.builder(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(14),
+        itemCount: _currencies.length,
+        itemBuilder: (_, i) {
+          final c = _currencies[i];
+          final isSel = _selectedCurrency?['code'] == c['code'];
+          return ListTile(
+            leading: CircleAvatar(
+              backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.25),
+              child: Text(
+                c['symbol']?.toString() ?? '৳',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+            ),
+            title: Text(
+              '${c['name']} (${c['code']})',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              'Symbol: ${c['symbol']}',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            trailing: isSel ? const Icon(Icons.check_circle, color: AppColors.neonPink) : null,
+            onTap: () {
+              setState(() => _selectedCurrency = c);
+              Navigator.pop(ctx);
+            },
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _loadAppLanguages() async {
@@ -156,6 +211,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: _passwordController.text,
       passwordConfirmation: _confirmPasswordController.text,
       country: _selectedCountry,
+      currencyCode: _selectedCurrency?['code']?.toString(),
+      currencySymbol: _selectedCurrency?['symbol']?.toString(),
     );
 
     if (!mounted) return;
@@ -445,6 +502,55 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ],
                 ),
+                // Dynamic Currency Picker (Active Currencies from Admin Panel)
+                if (_currencies.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 8),
+                        child: Text(
+                          'Preferred Currency',
+                          style: TextStyle(color: AppColors.textLight, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: _showCurrencyPicker,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceDark,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.cardBorder, width: 1.2),
+                          ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 14,
+                                backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.25),
+                                child: Text(
+                                  _selectedCurrency?['symbol']?.toString() ?? '৳',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '${_selectedCurrency?['name'] ?? 'Currency'} (${_selectedCurrency?['code'] ?? 'BDT'})',
+                                  style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted, size: 20),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
                 const SizedBox(height: 18),
 
                 // Phone Number Field

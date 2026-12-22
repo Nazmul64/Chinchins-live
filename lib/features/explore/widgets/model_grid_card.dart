@@ -375,70 +375,86 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
     );
   }
 
-  /// Floating Circular Video Camera Button matching screenshot
+  /// Premium Neon-Glow Floating Circular Video Call Button
+  /// White interior (#FFFFFF) + Pink-Purple Gradient Ring (#FF168B -> #8B00FF)
+  /// + Soft Neon Glow (#D500F9) & Shadow (#8000FF) + Video Camera with White Play icon
   Widget _buildFloatingVideoButton(bool isLive) {
-    const double buttonSize = 44.0;
+    const double buttonSize = 56.0;
 
     return AnimatedBuilder(
       animation: _animController,
       builder: (context, child) {
-        final scale = isLive ? (1.0 + 0.06 * math.sin(_animController.value * math.pi * 2)) : 1.0;
+        final pulse = isLive ? (0.5 + 0.5 * math.sin(_animController.value * math.pi * 2)) : 0.4;
+        final scale = isLive ? (1.0 + 0.04 * pulse) : 1.0;
 
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            // Subtle animated glow if Live
-            if (isLive)
-              Container(
-                width: buttonSize + 8,
-                height: buttonSize + 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0xFFFF007F).withValues(
-                    alpha: (0.35 * (1.0 - _animController.value)).clamp(0.0, 1.0),
-                  ),
-                ),
+        return Transform.scale(
+          scale: scale,
+          child: Container(
+            width: buttonSize,
+            height: buttonSize,
+            padding: const EdgeInsets.all(3.0),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(32),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFFF168B), // Gradient Start
+                  Color(0xFF8B00FF), // Gradient End
+                ],
               ),
-
-            // 🎥 Gradient Circular Video Button with pure white camera icon
-            Transform.scale(
-              scale: scale,
-              child: Container(
-                width: buttonSize,
-                height: buttonSize,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xFFFF007F), // Neon Magenta / Pink
-                      Color(0xFF9333EA), // Vivid Purple
-                    ],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFFF007F).withValues(alpha: 0.45),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+              boxShadow: [
+                // Soft Outer Neon Glow (#D500F9)
+                BoxShadow(
+                  color: const Color(0xFFD500F9).withValues(alpha: 0.34 + 0.16 * pulse),
+                  blurRadius: 12,
+                  spreadRadius: 1.2,
+                ),
+                // Deep Shadow (#8000FF)
+                BoxShadow(
+                  color: const Color(0xFF8000FF).withValues(alpha: 0.34),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFFFF),
+                borderRadius: BorderRadius.circular(32),
+              ),
+              child: Center(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ShaderMask(
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFFFF168B),
+                          Color(0xFF8B00FF),
+                        ],
+                      ).createShader(bounds),
+                      child: const Icon(
+                        Icons.videocam_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
                     ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
+                    Transform.translate(
+                      offset: const Offset(-3.5, 0),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Color(0xFFFFFFFF),
+                        size: 14,
+                      ),
                     ),
                   ],
                 ),
-                child: const Center(
-                  child: Icon(
-                    Icons.videocam_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
               ),
             ),
-          ],
+          ),
         );
       },
     );

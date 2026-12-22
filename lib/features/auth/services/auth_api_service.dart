@@ -36,6 +36,8 @@ class AuthApiService {
     required String password,
     required String passwordConfirmation,
     String? country,
+    String? currencyCode,
+    String? currencySymbol,
     String? nickname,
     String? city,
     String? gender,
@@ -105,6 +107,12 @@ class AuthApiService {
       }
       if (videoCallRate != null) {
         requestPayload['video_call_rate'] = videoCallRate;
+      }
+      if (currencyCode != null && currencyCode.trim().isNotEmpty) {
+        requestPayload['currency_code'] = currencyCode.trim().toUpperCase();
+      }
+      if (currencySymbol != null && currencySymbol.trim().isNotEmpty) {
+        requestPayload['currency_symbol'] = currencySymbol.trim();
       }
 
       final body = jsonEncode(requestPayload);

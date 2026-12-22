@@ -400,6 +400,19 @@ class PlatformEngagementApiService {
     return [];
   }
 
+  static Future<List<Map<String, dynamic>>> getCurrencies() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.currencies), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
   static Future<Map<String, dynamic>> submitHostApplication({
     required String fullName,
     int? agencyId,
