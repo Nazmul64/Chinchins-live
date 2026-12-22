@@ -14,6 +14,7 @@ import '../../bag/screens/my_bag_screen.dart';
 import '../../store/screens/store_screen.dart';
 import '../../social/screens/social_feed_screen.dart';
 import '../../host/screens/host_center_screen.dart';
+import '../../host/screens/host_earnings_dashboard_screen.dart';
 import '../../wallet/screens/coin_history_screen.dart';
 import '../../support/screens/help_center_screen.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
@@ -246,6 +247,19 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const HostCenterScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.monetization_on_rounded,
+                    iconColor: const Color(0xFFE91E63),
+                    title: 'Host R-Coin Earnings & Withdraw',
+                    subtitle: 'Separate R-Coin earnings wallet, Co-Host gifts & payouts',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const HostEarningsDashboardScreen()),
                       );
                     },
                   ),

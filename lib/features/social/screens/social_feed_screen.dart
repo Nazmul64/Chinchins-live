@@ -123,14 +123,23 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                 trailing: const Icon(Icons.chevron_right, color: Colors.white54),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  await PlatformEngagementApiService.submitContentReport(
-                    reportType: reportType,
-                    reasonText: r['title']?.toString() ?? 'Other',
-                    reasonId: r['id'] is int ? r['id'] as int : null,
-                    reportedUserId: reportedUserId,
-                    targetId: targetId,
-                    targetPreview: preview,
-                  );
+                  final reasonText = r['title']?.toString() ?? 'Other';
+                  await Future.wait([
+                    PlatformEngagementApiService.submitContentReport(
+                      reportType: reportType,
+                      reasonText: reasonText,
+                      reasonId: r['id'] is int ? r['id'] as int : null,
+                      reportedUserId: reportedUserId,
+                      targetId: targetId,
+                      targetPreview: preview,
+                    ),
+                    PlatformEngagementApiService.flagContent(
+                      contentType: reportType,
+                      contentId: targetId,
+                      targetUserId: reportedUserId,
+                      reason: reasonText,
+                    ),
+                  ]);
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report submitted to admin')));
                   }

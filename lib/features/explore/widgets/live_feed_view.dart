@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/hive_cache_service.dart';
+import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -102,14 +103,38 @@ class _LiveFeedViewState extends State<LiveFeedView>
 
   Future<void> _loadActiveStreams() async {
     try {
-      final streams = await LiveStreamingApiService.getActiveLiveStreams();
+      final results = await Future.wait([
+        LiveStreamingApiService.getActiveLiveStreams(),
+        PlatformEngagementApiService.getFakeLiveStreams(),
+      ]);
+      final realStreams = results[0];
+      final fakeStreams = results[1];
+
+      // Merge real live streams + Admin-configured active Fake Live Streams
+      final merged = <Map<String, dynamic>>[
+        ...realStreams,
+        ...fakeStreams.map((f) => {
+              'id': f['id'],
+              'live_stream_id': f['id'],
+              'room_id': f['room_name'] ?? 'fake_live_${f['id']}',
+              'channel_name': f['room_name'] ?? 'fake_live_${f['id']}',
+              'title': f['title'] ?? 'Live Stream',
+              'cover_image_url': f['thumbnail_url'] ?? (f['host'] is Map ? f['host']['avatar_url'] : ''),
+              'stream_url': f['stream_url'],
+              'viewer_count': f['viewer_count'] ?? 120,
+              'is_fake': true,
+              'stream_type': f['stream_type'] ?? 'video',
+              'host': f['host'],
+              'user': f['host'],
+            }),
+      ];
+
       if (mounted) {
         setState(() {
-          _activeStreams = streams;
+          _activeStreams = merged;
           _isLoadingStreams = false;
         });
-        // Cache to Hive for instant next load
-        HiveCacheService.saveLiveStreams(streams);
+        HiveCacheService.saveLiveStreams(merged);
       }
     } catch (_) {
       if (mounted) {

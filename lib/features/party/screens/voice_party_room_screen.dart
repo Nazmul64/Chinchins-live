@@ -8,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/models/group_room.dart';
 import '../../../core/models/live_gift_event.dart';
 import '../../../core/services/party_room_api_service.dart';
+import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/live_gift_reverb_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/widgets/live_gift_animation_overlay.dart';
@@ -589,7 +590,10 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
     });
   }
 
-  void _showReactionPicker(int msgIndex) {
+  Future<void> _showReactionPicker(int msgIndex) async {
+    final adminReactions = await PlatformEngagementApiService.getReactions();
+    if (!mounted) return;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF131A26),
@@ -598,26 +602,68 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
       ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: ['💜', '😂', '🔥', '❤️', '👏', '🎉'].map((emoji) {
-            return InkWell(
-              onTap: () {
-                Navigator.pop(ctx);
-                _toggleReaction(msgIndex, emoji);
-              },
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFF334155)),
-                ),
-                child: Text(emoji, style: const TextStyle(fontSize: 24)),
+        child: adminReactions.isNotEmpty
+            ? Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: adminReactions.map((r) {
+                  final imgUrl = (r['image_url'] ?? '').toString();
+                  final label = (r['title'] ?? '🔥').toString();
+                  return InkWell(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _toggleReaction(msgIndex, label);
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E293B),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFF334155)),
+                          ),
+                          child: imgUrl.isNotEmpty
+                              ? ClipOval(
+                                  child: CachedNetworkImage(
+                                    imageUrl: imgUrl,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (_, __, ___) => Center(child: Text(label, style: const TextStyle(fontSize: 18))),
+                                  ),
+                                )
+                              : Center(child: Text(label, style: const TextStyle(fontSize: 20))),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: ['💜', '😂', '🔥', '❤️', '👏', '🎉'].map((emoji) {
+                  return InkWell(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _toggleReaction(msgIndex, emoji);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFF334155)),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                    ),
+                  );
+                }).toList(),
               ),
-            );
-          }).toList(),
-        ),
       ),
     );
   }
