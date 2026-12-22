@@ -72,8 +72,8 @@ class _AnimatedCallButtonState extends State<AnimatedCallButton>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0xFFFF168B), // Gradient Start
-                    Color(0xFF8B00FF), // Gradient End
+                    Color(0xFFE91E63), // Gradient Start (#E91E63)
+                    Color(0xFF9C27B0), // Gradient End (#9C27B0)
                   ],
                 ),
                 boxShadow: [
@@ -105,8 +105,8 @@ class _AnimatedCallButtonState extends State<AnimatedCallButton>
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Color(0xFFFF168B),
-                            Color(0xFF8B00FF),
+                            Color(0xFFE91E63),
+                            Color(0xFF9C27B0),
                           ],
                         ).createShader(bounds),
                         child: Icon(

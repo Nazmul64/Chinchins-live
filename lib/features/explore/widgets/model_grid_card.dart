@@ -47,18 +47,22 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
       onTap: widget.onTap,
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           color: const Color(0xFF161622),
+          border: Border.all(
+            color: const Color(0xFF9C27B0).withValues(alpha: 0.55),
+            width: 1.2,
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.4),
+              color: const Color(0xFF9C27B0).withValues(alpha: 0.28),
               blurRadius: 10,
-              offset: const Offset(0, 4),
+              offset: const Offset(0, 3),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(17),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -229,76 +233,48 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
     );
   }
 
-  /// Live Badge with 3 animated jumping equalizer sound waves
+  /// Exact Live Badge matching screenshot: Dark pill + Red Dot + Broadcast Icon + "Live"
   Widget _buildLiveBadge() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFFA855F7), // Vivid Purple
-            Color(0xFFEC4899), // Neon Pink/Magenta
-          ],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF9C27B0).withValues(alpha: 0.75),
+          width: 1.0,
         ),
-        borderRadius: BorderRadius.circular(12),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFA855F7).withValues(alpha: 0.5),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF9C27B0).withValues(alpha: 0.35),
+            blurRadius: 8,
           ),
         ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedBuilder(
-            animation: _animController,
-            builder: (context, child) {
-              final v = _animController.value;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Container(
-                    width: 2.0,
-                    height: 3.5 + math.sin(v * math.pi * 2) * 2.5,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
-                  ),
-                  const SizedBox(width: 1.5),
-                  Container(
-                    width: 2.0,
-                    height: 6.5 + math.cos(v * math.pi * 2) * 2.5,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
-                  ),
-                  const SizedBox(width: 1.5),
-                  Container(
-                    width: 2.0,
-                    height: 4.5 + math.sin((v + 0.5) * math.pi * 2) * 2.5,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
-                  ),
-                ],
-              );
-            },
+          Container(
+            width: 7.5,
+            height: 7.5,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(0xFFFF1744),
+            ),
           ),
-          const SizedBox(width: 4.5),
+          const SizedBox(width: 5),
+          const Icon(
+            Icons.sensors_rounded,
+            color: Colors.white,
+            size: 13,
+          ),
+          const SizedBox(width: 4),
           const Text(
             'Live',
             style: TextStyle(
               color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
             ),
           ),
@@ -375,9 +351,8 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
     );
   }
 
-  /// Premium Neon-Glow Floating Circular Video Call Button
-  /// White interior (#FFFFFF) + Pink-Purple Gradient Ring (#FF168B -> #8B00FF)
-  /// + Soft Neon Glow (#D500F9) & Shadow (#8000FF) + Video Camera with White Play icon
+  /// Exact Live Video Button matching screenshot: #E91E63 -> #9C27B0
+  /// White circular interior + outer soft purple-pink neon halo ring + Gradient Video Camera with white Play triangle
   Widget _buildFloatingVideoButton(bool isLive) {
     const double buttonSize = 56.0;
 
@@ -385,72 +360,89 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
       animation: _animController,
       builder: (context, child) {
         final pulse = isLive ? (0.5 + 0.5 * math.sin(_animController.value * math.pi * 2)) : 0.4;
-        final scale = isLive ? (1.0 + 0.04 * pulse) : 1.0;
+        final scale = isLive ? (1.0 + 0.035 * pulse) : 1.0;
 
         return Transform.scale(
           scale: scale,
           child: Container(
-            width: buttonSize,
-            height: buttonSize,
-            padding: const EdgeInsets.all(3.0),
+            width: buttonSize + 8,
+            height: buttonSize + 8,
+            padding: const EdgeInsets.all(4.0),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(32),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFFFF168B), // Gradient Start
-                  Color(0xFF8B00FF), // Gradient End
-                ],
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0xFF9C27B0).withValues(alpha: 0.65 + 0.2 * pulse),
+                width: 1.4,
               ),
               boxShadow: [
-                // Soft Outer Neon Glow (#D500F9)
                 BoxShadow(
-                  color: const Color(0xFFD500F9).withValues(alpha: 0.34 + 0.16 * pulse),
-                  blurRadius: 12,
+                  color: const Color(0xFFD500F9).withValues(alpha: 0.35 + 0.15 * pulse),
+                  blurRadius: 14,
                   spreadRadius: 1.2,
                 ),
-                // Deep Shadow (#8000FF)
                 BoxShadow(
-                  color: const Color(0xFF8000FF).withValues(alpha: 0.34),
+                  color: const Color(0xFF8000FF).withValues(alpha: 0.32),
                   blurRadius: 8,
                   offset: const Offset(0, 3),
                 ),
               ],
             ),
             child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFFFF),
-                borderRadius: BorderRadius.circular(32),
-              ),
-              child: Center(
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    ShaderMask(
-                      shaderCallback: (bounds) => const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(0xFFFF168B),
-                          Color(0xFF8B00FF),
-                        ],
-                      ).createShader(bounds),
-                      child: const Icon(
-                        Icons.videocam_rounded,
-                        color: Colors.white,
-                        size: 30,
-                      ),
-                    ),
-                    Transform.translate(
-                      offset: const Offset(-3.5, 0),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Color(0xFFFFFFFF),
-                        size: 14,
-                      ),
-                    ),
+              width: buttonSize,
+              height: buttonSize,
+              padding: const EdgeInsets.all(2.4),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFE91E63),
+                    Color(0xFF9C27B0),
                   ],
+                ),
+              ),
+              child: Container(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFFDF2FF),
+                    ],
+                  ),
+                ),
+                child: Center(
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      ShaderMask(
+                        shaderCallback: (bounds) => const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Color(0xFFE91E63),
+                            Color(0xFF9C27B0),
+                          ],
+                        ).createShader(bounds),
+                        child: const Icon(
+                          Icons.videocam_rounded,
+                          color: Colors.white,
+                          size: 31,
+                        ),
+                      ),
+                      Transform.translate(
+                        offset: const Offset(-3.5, 0),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: Color(0xFFFFFFFF),
+                          size: 14,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
