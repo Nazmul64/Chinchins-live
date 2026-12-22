@@ -449,4 +449,9 @@ class ApiConstants {
   // Creator R-Coin Earnings Dashboard & Withdrawals
   static String get earningsDashboard => '$baseUrl/earnings/dashboard';
   static String get earningsWithdraw => '$baseUrl/earnings/withdraw';
+
+  // Dynamic Games Center (Admin-Controlled)
+  static String get games => '$baseUrl/games';
+  static String gamePlay(String slug) => '$baseUrl/games/$slug/play';
+  static String get myGameHistory => '$baseUrl/games/history/my';
 }

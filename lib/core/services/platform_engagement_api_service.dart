@@ -489,4 +489,49 @@ class PlatformEngagementApiService {
     }
     return {'status': false, 'message': 'Failed to submit host application'};
   }
+
+  /* ==================== DYNAMIC GAMES CENTER ==================== */
+
+  static Future<List<Map<String, dynamic>>> getGames({bool liveRoomOnly = false, String category = 'all'}) async {
+    try {
+      final uri = Uri.parse(ApiConstants.games).replace(queryParameters: {
+        if (liveRoomOnly) 'live_room': '1',
+        if (category != 'all') 'category': category,
+      });
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> playGame({
+    required String slug,
+    required int betCoins,
+    String? choice,
+    String? liveStreamId,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.gamePlay(slug)),
+            headers: await _headers(),
+            body: jsonEncode({
+              'bet_coins': betCoins,
+              if (choice != null) 'choice': choice,
+              if (liveStreamId != null) 'live_stream_id': liveStreamId,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Game play failed'};
+  }
 }

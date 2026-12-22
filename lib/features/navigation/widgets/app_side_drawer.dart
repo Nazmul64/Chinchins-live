@@ -15,6 +15,7 @@ import '../../store/screens/store_screen.dart';
 import '../../social/screens/social_feed_screen.dart';
 import '../../host/screens/host_center_screen.dart';
 import '../../host/screens/host_earnings_dashboard_screen.dart';
+import '../../games/screens/games_hub_screen.dart';
 import '../../wallet/screens/coin_history_screen.dart';
 import '../../support/screens/help_center_screen.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
@@ -260,6 +261,19 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const HostEarningsDashboardScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.sports_esports_rounded,
+                    iconColor: const Color(0xFF0EA5E9),
+                    title: 'Games Center (Live & Arcade)',
+                    subtitle: 'Play Admin-enabled WinGo, Crash, Slots & Card games',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const GamesHubScreen()),
                       );
                     },
                   ),
