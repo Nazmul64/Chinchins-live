@@ -1475,6 +1475,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                       }
 
                       // 3. Open Video Call Screen
+                      final callerCountry = (data['caller_country'] ?? data['country'] ?? '').toString().trim();
                       final callerModel = ModelProfile(
                         id: callerId?.toString() ?? '',
                         accountId: callerId?.toString() ?? '',
@@ -1482,7 +1483,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                         avatarUrl: callerAvatar,
                         pricePerMin: 100,
                         age: 22,
-                        location: 'Bangladesh',
+                        country: callerCountry,
+                        location: callerCountry,
                         intro: 'Incoming 1-on-1 Call',
                         languages: const ['English', 'Bengali'],
                         galleryUrls: [callerAvatar],

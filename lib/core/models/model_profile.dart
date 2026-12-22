@@ -408,6 +408,17 @@ class ModelProfile {
         ? json['beans']
         : (json['beans_central'] is int ? json['beans_central'] : (int.tryParse('${json['beans'] ?? json['beans_central']}') ?? 0));
 
+    final Map<String, dynamic>? nestedHost = json['host'] is Map ? Map<String, dynamic>.from(json['host']) : null;
+    final Map<String, dynamic>? nestedUser = json['user'] is Map ? Map<String, dynamic>.from(json['user']) : null;
+    final String resolvedCountry = (json['country'] ??
+            json['country_name'] ??
+            nestedHost?['country'] ??
+            nestedUser?['country'] ??
+            json['location'] ??
+            '')
+        .toString()
+        .trim();
+
     return ModelProfile(
       id: primaryId,
       accountId: accountId,
@@ -418,9 +429,9 @@ class ModelProfile {
       email: email,
       gender: gender,
       city: city,
-      country: json['country']?.toString() ?? json['country_name']?.toString() ?? json['location']?.toString() ?? 'Bangladesh',
+      country: resolvedCountry,
       age: json['age'] is int ? json['age'] : (int.tryParse('${json['age']}') ?? 25),
-      location: json['country'] ?? json['location'] ?? 'Pakistan',
+      location: resolvedCountry,
       intro: json['introduction'] ?? json['intro'] ?? 'Welcome to Chinchins Live! ✨',
       languages: parsedLanguages,
       tags: parsedTags,

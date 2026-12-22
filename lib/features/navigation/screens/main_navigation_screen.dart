@@ -351,19 +351,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           payload['caller_avatar'] ??
           'https://chinchins.live/uploads/app/logo.png';
 
-      final callerCountry = caller['country'] ??
-          caller['country_name'] ??
-          payload['caller_country'] ??
-          payload['country'] ??
-          incoming['caller_country'] ??
-          incoming['country'] ??
-          'Bangladesh';
+      final callerCountry = (caller['country'] ??
+              caller['country_name'] ??
+              payload['caller_country'] ??
+              payload['country'] ??
+              incoming['caller_country'] ??
+              incoming['country'] ??
+              '')
+          .toString()
+          .trim();
 
-      final callerCity = caller['city'] ??
-          caller['location'] ??
-          payload['caller_city'] ??
-          incoming['caller_city'] ??
-          'Dhaka';
+      final callerCity = (caller['city'] ??
+              caller['location'] ??
+              payload['caller_city'] ??
+              incoming['caller_city'] ??
+              '')
+          .toString()
+          .trim();
 
       final callerGender = caller['gender'] ??
           payload['caller_gender'] ??
