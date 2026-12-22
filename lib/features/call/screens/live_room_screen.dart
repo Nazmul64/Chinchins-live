@@ -34,6 +34,7 @@ import '../widgets/host_on_call_photo_carousel.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../cohost/widgets/cohost_vs_animation_overlay.dart';
+import '../../games/widgets/live_room_game_sheet.dart';
 import 'video_call_screen.dart';
 
 /// Auto-hiding Animated VS Overlay when Co-Host / PK connects (2 seconds glowing VS badge)
@@ -3278,6 +3279,32 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                   ],
                 ),
                 child: const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 22),
+              ),
+            ),
+            const SizedBox(width: 8),
+
+            // 3.5 Live Room Social Games Button (Embedded WebView Overlay — keeps LiveKit/Agora alive)
+            GestureDetector(
+              onTap: () {
+                LiveRoomGameSheet.show(
+                  context: context,
+                  roomId: (_activeLiveId ?? widget.host.id).toString(),
+                  isHost: widget.isHost,
+                );
+              },
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFE91E63), Color(0xFF9C27B0)],
+                  ),
+                  boxShadow: [
+                    BoxShadow(color: const Color(0xFFE91E63).withValues(alpha: 0.45), blurRadius: 8),
+                  ],
+                ),
+                child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 22),
               ),
             ),
             const SizedBox(width: 8),

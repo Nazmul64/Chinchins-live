@@ -1,14 +1,14 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../../../core/constants/api_constants.dart';
-import '../../auth/services/auth_api_service.dart';
+import '../services/game_session_api_service.dart';
+import 'embedded_game_webview_screen.dart';
 
-/// Admin-Controlled Dynamic Games Hub for Chinchins Live.
-/// Displays ONLY the games checkmarked as Active in `/admin/games`.
+/// Chinchins Live Native Game Center (All 32 Existing Games via Embedded WebView).
+/// Dynamically loads active & Flutter-enabled games from Laravel API.
+/// Supports Featured Games, Recently Played, Categories, Search & Live Room Launch.
 class GamesHubScreen extends StatefulWidget {
   final int? liveStreamId;
-  const GamesHubScreen({super.key, this.liveStreamId});
+  final bool isHost;
+  const GamesHubScreen({super.key, this.liveStreamId, this.isHost = false});
 
   @override
   State<GamesHubScreen> createState() => _GamesHubScreenState();
@@ -16,144 +16,212 @@ class GamesHubScreen extends StatefulWidget {
 
 class _GamesHubScreenState extends State<GamesHubScreen> {
   List<Map<String, dynamic>> _games = [];
+  List<Map<String, dynamic>> _featured = [];
+  List<Map<String, dynamic>> _recent = [];
+  List<Map<String, dynamic>> _categories = [];
+  String _selectedCategory = 'all';
+  String _searchQuery = '';
   bool _loading = true;
-  bool _playing = false;
+  bool _launching = false;
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadGames();
+    _loadAll();
   }
 
-  Future<Map<String, String>> _headers() async {
-    final token = await AuthApiService.getToken();
-    return {
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-    };
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
-  Future<void> _loadGames() async {
+  Future<void> _loadAll() async {
     setState(() => _loading = true);
+    final inLive = widget.liveStreamId != null;
+    final results = await Future.wait([
+      GameSessionApiService.fetchGames(
+        inLive: inLive,
+        category: _selectedCategory,
+        search: _searchQuery,
+      ),
+      if (!inLive) GameSessionApiService.fetchFeaturedGames() else Future.value(<Map<String, dynamic>>[]),
+      if (!inLive) GameSessionApiService.fetchRecentGames() else Future.value(<Map<String, dynamic>>[]),
+      GameSessionApiService.fetchCategories(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _games = results[0];
+      _featured = results[1];
+      _recent = results[2];
+      _categories = results[3];
+      _loading = false;
+    });
+  }
+
+  Future<void> _filterGames() async {
+    final list = await GameSessionApiService.fetchGames(
+      inLive: widget.liveStreamId != null,
+      category: _selectedCategory,
+      search: _searchQuery,
+    );
+    if (mounted) setState(() => _games = list);
+  }
+
+  Future<void> _launchEmbeddedGame(Map<String, dynamic> game) async {
+    if (_launching) return;
+    setState(() => _launching = true);
+
     try {
-      final uri = Uri.parse(ApiConstants.games).replace(
-        queryParameters: widget.liveStreamId != null ? {'in_live': '1'} : null,
-      );
-      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 8));
-      if (res.statusCode == 200) {
-        final decoded = jsonDecode(res.body);
-        if (decoded is Map && decoded['data'] is List) {
-          _games = List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+      String? webviewUrl;
+      String? sessionUid;
+      int xpAwarded = 0;
+      final bool freePlay = (game['economy'] is Map) ? (game['economy']['free_play_mode'] == true) : true;
+
+      if (widget.liveStreamId != null) {
+        final modes = (game['supported_modes'] is List)
+            ? List<String>.from(game['supported_modes'].map((e) => e.toString()))
+            : <String>['shared_session'];
+        final resp = await GameSessionApiService.startLiveRoomSession(
+          roomId: widget.liveStreamId.toString(),
+          gameId: int.tryParse(game['id'].toString()) ?? 0,
+          gameplayMode: modes.first,
+        );
+        if (resp != null && resp['status'] == true && resp['data'] is Map) {
+          final data = Map<String, dynamic>.from(resp['data']);
+          webviewUrl = data['webview_url']?.toString();
+          sessionUid = data['session_uid']?.toString();
+        }
+      } else {
+        final resp = await GameSessionApiService.launchGame(
+          game['slug']?.toString() ?? game['id'].toString(),
+        );
+        if (resp != null && resp['status'] == true) {
+          webviewUrl = resp['webview_url']?.toString() ?? resp['direct_url']?.toString();
+          sessionUid = resp['session_uid']?.toString();
+          xpAwarded = int.tryParse(resp['xp_awarded']?.toString() ?? '0') ?? 0;
         }
       }
-    } catch (_) {}
-    if (mounted) setState(() => _loading = false);
+
+      webviewUrl ??= game['launch_url']?.toString();
+
+      if (mounted && webviewUrl != null && webviewUrl.isNotEmpty) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => EmbeddedGameWebViewScreen(
+              gameName: game['name']?.toString() ?? 'Game',
+              gameUrl: webviewUrl!,
+              sessionUid: sessionUid,
+              liveRoomId: widget.liveStreamId?.toString(),
+              freePlay: freePlay,
+              isHost: widget.isHost,
+              xpAwarded: xpAwarded,
+            ),
+          ),
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This game is currently unavailable.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _launching = false);
+    }
   }
 
-  void _openPlaySheet(Map<String, dynamic> game) {
-    int selectedBet = 100;
-    String resultText = 'Choose your Diamond bet & tap Play!';
-    bool lastWon = false;
+  Widget _buildGameCard(Map<String, dynamic> g) {
+    final caps = g['capabilities'] is Map ? Map<String, dynamic>.from(g['capabilities']) : {};
+    final econ = g['economy'] is Map ? Map<String, dynamic>.from(g['economy']) : {};
+    final bool isFree = econ['free_play_mode'] != false;
+    final String modeBadge = caps['multiplayer'] == true
+        ? 'MULTI'
+        : (caps['one_to_one'] == true ? '1v1' : 'SOLO');
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF15112A),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${game['icon_emoji'] ?? '🎮'} ${game['name']}',
-                style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B0914),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: lastWon ? Colors.greenAccent : const Color(0xFF9C27B0)),
-                ),
-                child: Text(
-                  resultText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: lastWon ? Colors.greenAccent : Colors.amberAccent,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+    return InkWell(
+      onTap: () => _launchEmbeddedGame(g),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFF15112A),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.45)),
+        ),
+        child: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  (g['thumbnail_url']?.toString().isNotEmpty ?? false)
+                      ? Image.network(
+                          g['thumbnail_url'].toString(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 42)),
+                          ),
+                        )
+                      : Center(
+                          child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 42)),
+                        ),
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isFree ? Colors.green.withValues(alpha: 0.85) : Colors.amber.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        isFree ? 'FREE' : 'LIVE',
+                        style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                children: [10, 50, 100, 500, 1000].map((b) {
-                  final active = selectedBet == b;
-                  return ChoiceChip(
-                    label: Text('💎 $b'),
-                    selected: active,
-                    selectedColor: const Color(0xFFE91E63),
-                    labelStyle: TextStyle(color: active ? Colors.white : Colors.white70, fontWeight: FontWeight.bold),
-                    backgroundColor: Colors.white10,
-                    onSelected: (_) => setModal(() => selectedBet = b),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE91E63),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        modeBadge,
+                        style: const TextStyle(color: Colors.amberAccent, fontSize: 9, fontWeight: FontWeight.bold),
+                      ),
+                    ),
                   ),
-                  onPressed: _playing
-                      ? null
-                      : () async {
-                          setModal(() {
-                            _playing = true;
-                            resultText = 'Spinning... ✨';
-                          });
-                          try {
-                            final res = await http
-                                .post(
-                                  Uri.parse(ApiConstants.gamePlay(game['game_key'].toString())),
-                                  headers: await _headers(),
-                                  body: jsonEncode({
-                                    'bet_coins': selectedBet,
-                                    if (widget.liveStreamId != null) 'live_stream_id': widget.liveStreamId,
-                                  }),
-                                )
-                                .timeout(const Duration(seconds: 10));
-                            final decoded = jsonDecode(res.body);
-                            if (decoded is Map && decoded['status'] == true && decoded['data'] is Map) {
-                              final d = Map<String, dynamic>.from(decoded['data']);
-                              lastWon = d['won'] == true;
-                              resultText = lastWon
-                                  ? '${d['result_summary']}\n+${d['win_coins']} 💎 (Bal: ${d['balance_after']})'
-                                  : '${d['result_summary']}\n(Bal: ${d['balance_after']})';
-                            } else {
-                              lastWon = false;
-                              resultText = decoded['message']?.toString() ?? 'Insufficient balance';
-                            }
-                          } catch (_) {
-                            lastWon = false;
-                            resultText = 'Network error';
-                          }
-                          setModal(() => _playing = false);
-                        },
-                  child: const Text('PLAY NOW ⚡', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+              child: Column(
+                children: [
+                  Text(
+                    g['name']?.toString() ?? 'Game',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Text('Play ▶', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -166,79 +234,191 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF0B0914),
         foregroundColor: Colors.white,
-        title: const Text('Games Center 🎮', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loadGames)],
+        title: Text(
+          widget.liveStreamId != null ? 'Live Room Games 🎮' : 'Games Center 🎮',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loadAll),
+        ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE91E63)))
-          : _games.isEmpty
-              ? const Center(child: Text('No active games enabled by Admin yet.', style: TextStyle(color: Colors.white54)))
-              : GridView.builder(
-                  padding: const EdgeInsets.all(14),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.92,
-                  ),
-                  itemCount: _games.length,
-                  itemBuilder: (_, i) {
-                    final g = _games[i];
-                    return InkWell(
-                      onTap: () => _openPlaySheet(g),
-                      borderRadius: BorderRadius.circular(18),
-                      child: Container(
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF15112A),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.5)),
-                        ),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: (g['thumbnail_url']?.toString().isNotEmpty ?? false)
-                                  ? Image.network(
-                                      g['thumbnail_url'].toString(),
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Center(
-                                        child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 44)),
-                                      ),
-                                    )
-                                  : Center(
-                                      child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 44)),
-                                    ),
+      body: Stack(
+        children: [
+          _loading
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFFE91E63)))
+              : CustomScrollView(
+                  slivers: [
+                    // Search Bar
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                        child: TextField(
+                          controller: _searchCtrl,
+                          style: const TextStyle(color: Colors.white, fontSize: 14),
+                          onChanged: (v) {
+                            _searchQuery = v;
+                            _filterGames();
+                          },
+                          decoration: InputDecoration(
+                            hintText: 'Search 32 games...',
+                            hintStyle: const TextStyle(color: Colors.white38),
+                            prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
+                            filled: true,
+                            fillColor: const Color(0xFF16122B),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide.none,
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Category Chips
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 40,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          children: [
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    g['name']?.toString() ?? 'Game',
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                    child: const Text('Play ▶', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: const Text('All'),
+                                selected: _selectedCategory == 'all',
+                                selectedColor: const Color(0xFFE91E63),
+                                backgroundColor: const Color(0xFF16122B),
+                                labelStyle: TextStyle(color: _selectedCategory == 'all' ? Colors.white : Colors.white70, fontSize: 12),
+                                onSelected: (_) {
+                                  setState(() => _selectedCategory = 'all');
+                                  _filterGames();
+                                },
+                              ),
+                            ),
+                            ..._categories.map((c) {
+                              final key = c['key']?.toString() ?? '';
+                              final selected = _selectedCategory == key;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text('${c['emoji'] ?? '🎮'} ${c['name'] ?? key}'),
+                                  selected: selected,
+                                  selectedColor: const Color(0xFFE91E63),
+                                  backgroundColor: const Color(0xFF16122B),
+                                  labelStyle: TextStyle(color: selected ? Colors.white : Colors.white70, fontSize: 12),
+                                  onSelected: (_) {
+                                    setState(() => _selectedCategory = key);
+                                    _filterGames();
+                                  },
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Featured Games Strip
+                    if (_featured.isNotEmpty && _searchQuery.isEmpty && _selectedCategory == 'all')
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(14, 14, 14, 8),
+                              child: Text('⭐ Featured Games', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                            ),
+                            SizedBox(
+                              height: 150,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                itemCount: _featured.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                                itemBuilder: (_, i) => SizedBox(width: 130, child: _buildGameCard(_featured[i])),
                               ),
                             ),
                           ],
                         ),
                       ),
-                    );
-                  },
+
+                    // Recently Played Strip
+                    if (_recent.isNotEmpty && _searchQuery.isEmpty && _selectedCategory == 'all')
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(14, 14, 14, 8),
+                              child: Text('🕒 Recently Played', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                            ),
+                            SizedBox(
+                              height: 145,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                itemCount: _recent.length,
+                                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                                itemBuilder: (_, i) => SizedBox(width: 125, child: _buildGameCard(_recent[i])),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // All Games Grid Header
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                        child: Text(
+                          '🎮 All Games (${_games.length})',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                      ),
+                    ),
+
+                    if (_games.isEmpty)
+                      const SliverFillRemaining(
+                        child: Center(
+                          child: Text('No active games enabled by Admin yet.', style: TextStyle(color: Colors.white54)),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                        sliver: SliverGrid(
+                          delegate: SliverChildBuilderDelegate(
+                            (_, i) => _buildGameCard(_games[i]),
+                            childCount: _games.length,
+                          ),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 0.90,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+          if (_launching)
+            Container(
+              color: Colors.black54,
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Color(0xFFE91E63)),
+                    SizedBox(height: 12),
+                    Text('Launching game inside Chinchins Live...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -422,7 +422,6 @@ class ApiConstants {
   static String get coinHistory => '$baseUrl/wallet/coin-history';
   static String get coinPlans => '$baseUrl/coin-plans';
   static String get appLanguages => '$baseUrl/app-languages';
-  static String get reportReasons => '$baseUrl/report-reasons';
   static String get submitReport => '$baseUrl/reports/submit';
   static String get helpSubmit => '$baseUrl/help/submit';
   static String get helpMyTickets => '$baseUrl/help/my-tickets';
@@ -450,8 +449,25 @@ class ApiConstants {
   static String get earningsDashboard => '$baseUrl/earnings/dashboard';
   static String get earningsWithdraw => '$baseUrl/earnings/withdraw';
 
-  // Admin-Controlled Games Center Endpoints
+  // Admin-Controlled Games Center & Live Room Social Gaming Endpoints
   static String get games => '$baseUrl/games';
+  static String get gamesFeatured => '$baseUrl/games/featured';
+  static String get gamesCategories => '$baseUrl/games/categories';
+  static String get gamesRecent => '$baseUrl/games/recent';
+  static String gameDetail(String id) => '$baseUrl/games/$id';
+  static String gameLaunch(String id) => '$baseUrl/games/$id/launch';
   static String gamePlay(String gameKey) => '$baseUrl/games/$gameKey/play';
   static String get gamesHistory => '$baseUrl/games/history';
+
+  // Live Room Game Sessions
+  static String liveRoomGames(String roomId) => '$baseUrl/live-rooms/$roomId/games';
+  static String liveRoomGameStart(String roomId) => '$baseUrl/live-rooms/$roomId/games/start';
+  static String gameSession(String sessionId) => '$baseUrl/game-sessions/$sessionId';
+  static String gameSessionJoin(String sessionId) => '$baseUrl/game-sessions/$sessionId/join';
+  static String gameSessionLeave(String sessionId) => '$baseUrl/game-sessions/$sessionId/leave';
+  static String gameSessionStart(String sessionId) => '$baseUrl/game-sessions/$sessionId/start';
+  static String gameSessionState(String sessionId) => '$baseUrl/game-sessions/$sessionId/state';
+  static String gameSessionComplete(String sessionId) => '$baseUrl/game-sessions/$sessionId/complete';
+  static String gameSessionCancel(String sessionId) => '$baseUrl/game-sessions/$sessionId/cancel';
+  static String gameSessionResult(String sessionId) => '$baseUrl/game-sessions/$sessionId/result';
 }
