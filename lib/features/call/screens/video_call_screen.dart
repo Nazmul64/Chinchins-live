@@ -213,6 +213,29 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
         if (_callId == null && !_hasInitiatedCall) {
           _initiateOutgoingCall();
+        } else {
+          // Call was pre-initiated before pushing VideoCallScreen: start polling & connect media immediately
+          _hasInitiatedCall = true;
+          if (_callId != null) {
+            SignalingService().subscribeToCallRoom(_callId.toString());
+            _startCallStatusPolling();
+          }
+          if (_channelName != null && _channelName!.isNotEmpty) {
+            SignalingService().subscribeToCallRoom(_channelName!);
+          }
+          final preLkToken = widget.initialSessionData?['caller_token'] ??
+              widget.initialSessionData?['livekit_token'] ??
+              widget.initialSessionData?['token'] ??
+              widget.initialSessionData?['data']?['caller_token'] ??
+              widget.initialSessionData?['data']?['livekit_token'] ??
+              widget.initialSessionData?['data']?['token'];
+          final preLkUrl = widget.initialSessionData?['livekit_url'] ??
+              widget.initialSessionData?['data']?['livekit_url'];
+          if (preLkToken != null && preLkToken.toString().isNotEmpty) {
+            _connectLiveKitRoom(token: preLkToken.toString(), url: preLkUrl?.toString());
+          } else {
+            _initWebRTCMediaAndFlow();
+          }
         }
       } else {
         _isConnectingCall = false;

@@ -1121,6 +1121,9 @@ class CallApiService {
         queryParams['call_id'] = callId.toString();
         queryParams['call_session_id'] = callId.toString();
       }
+      if (channelName != null && channelName.isNotEmpty) {
+        queryParams['channel_name'] = channelName;
+      }
       if (lastSignalId != null && lastSignalId > 0) {
         queryParams['last_signal_id'] = lastSignalId.toString();
       }

@@ -510,13 +510,13 @@ class WebRTCCallService {
         },
       );
 
-      // Fast re-broadcast offer once after 1500ms if no answer received yet
+      // Re-broadcast offer periodically up to 20 times (~40s) until receiver answers so late-joining receivers always get the offer
       _offerRebroadcastTimer?.cancel();
       _offerRebroadcastTimer = null;
       int rebroadcastCount = 0;
-      _offerRebroadcastTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) async {
+      _offerRebroadcastTimer = Timer.periodic(const Duration(milliseconds: 2000), (timer) async {
         rebroadcastCount++;
-        if (_isDisposed || _hasRemoteAnswer || _peerConnection == null || rebroadcastCount > 2) {
+        if (_isDisposed || _hasRemoteAnswer || _peerConnection == null || rebroadcastCount > 20) {
           timer.cancel();
           _offerRebroadcastTimer = null;
           return;
@@ -893,11 +893,12 @@ class WebRTCCallService {
           try {
             await _peerConnection!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
             _hasRemoteAnswer = true;
+            _offerRebroadcastTimer?.cancel();
+            _offerRebroadcastTimer = null;
             _log('SET_REMOTE_DESCRIPTION_ANSWER_SUCCESS');
             await _drainPendingCandidates();
             enforceLoudSpeakerphone();
-            _signalingTimer?.cancel();
-            _signalingTimer = null;
+            // Keep polling active until ICE connects so late ICE candidates are never dropped when WS is disconnected
           } catch (e) {
             lastError = 'SetRemoteDescAnswerError: $e';
             _log('SetRemoteDescAnswerError: $e');
@@ -946,8 +947,7 @@ class WebRTCCallService {
             );
 
             enforceLoudSpeakerphone();
-            _signalingTimer?.cancel();
-            _signalingTimer = null;
+            // Keep polling active until ICE connects so late ICE candidates from caller are never dropped
           } catch (e) {
             lastError = 'SetRemoteDescOfferError: $e';
             _log('SetRemoteDescOfferError: $e');
