@@ -445,4 +445,8 @@ class ApiConstants {
   static String get cohostRemoveParticipant => '$baseUrl/cohost/remove-participant';
   static String get cohostEnd => '$baseUrl/cohost/end';
   static String get cohostRtcToken => '$baseUrl/cohost/rtc-token';
+
+  // Creator R-Coin Earnings Dashboard & Withdrawals
+  static String get earningsDashboard => '$baseUrl/earnings/dashboard';
+  static String get earningsWithdraw => '$baseUrl/earnings/withdraw';
 }

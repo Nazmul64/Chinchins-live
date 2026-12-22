@@ -413,6 +413,46 @@ class PlatformEngagementApiService {
     return [];
   }
 
+  static Future<Map<String, dynamic>?> getCreatorEarningsDashboard() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.earningsDashboard), headers: await _headers()).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is Map) {
+          return Map<String, dynamic>.from(decoded['data']);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<Map<String, dynamic>> submitCreatorWithdrawal({
+    required double rcoinsAmount,
+    required String paymentMethod,
+    required String accountHolderName,
+    required String accountNumber,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse(ApiConstants.earningsWithdraw),
+            headers: await _headers(),
+            body: jsonEncode({
+              'rcoins_amount': rcoinsAmount,
+              'payment_method': paymentMethod,
+              'account_holder_name': accountHolderName,
+              'account_number': accountNumber,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      return {'status': false, 'message': e.toString()};
+    }
+    return {'status': false, 'message': 'Failed to submit withdrawal'};
+  }
+
   static Future<Map<String, dynamic>> submitHostApplication({
     required String fullName,
     int? agencyId,
