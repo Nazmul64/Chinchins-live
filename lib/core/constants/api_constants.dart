@@ -450,8 +450,8 @@ class ApiConstants {
   static String get earningsDashboard => '$baseUrl/earnings/dashboard';
   static String get earningsWithdraw => '$baseUrl/earnings/withdraw';
 
-  // Dynamic Games Center (Admin-Controlled)
+  // Admin-Controlled Games Center Endpoints
   static String get games => '$baseUrl/games';
-  static String gamePlay(String slug) => '$baseUrl/games/$slug/play';
-  static String get myGameHistory => '$baseUrl/games/history/my';
+  static String gamePlay(String gameKey) => '$baseUrl/games/$gameKey/play';
+  static String get gamesHistory => '$baseUrl/games/history';
 }

@@ -266,9 +266,9 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                   ),
                   _buildDrawerTile(
                     icon: Icons.sports_esports_rounded,
-                    iconColor: const Color(0xFF0EA5E9),
-                    title: 'Games Center (Live & Arcade)',
-                    subtitle: 'Play Admin-enabled WinGo, Crash, Slots & Card games',
+                    iconColor: const Color(0xFFF59E0B),
+                    title: 'Games Center 🎮',
+                    subtitle: 'Play Admin-enabled live entertainment games',
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.push(
