@@ -188,34 +188,50 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
                       onTap: () => _openPlaySheet(g),
                       borderRadius: BorderRadius.circular(18),
                       child: Container(
+                        clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
                           color: const Color(0xFF15112A),
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(color: const Color(0xFF9C27B0).withValues(alpha: 0.5)),
                         ),
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 44)),
-                            const SizedBox(height: 10),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: Text(
-                                g['name']?.toString() ?? 'Game',
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
+                            Expanded(
+                              child: (g['thumbnail_url']?.toString().isNotEmpty ?? false)
+                                  ? Image.network(
+                                      g['thumbnail_url'].toString(),
+                                      width: double.infinity,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Center(
+                                        child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 44)),
+                                      ),
+                                    )
+                                  : Center(
+                                      child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 44)),
+                                    ),
                             ),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
-                                borderRadius: BorderRadius.circular(14),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    g['name']?.toString() ?? 'Game',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Text('Play ▶', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                                  ),
+                                ],
                               ),
-                              child: const Text('Play ▶', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
                             ),
                           ],
                         ),
