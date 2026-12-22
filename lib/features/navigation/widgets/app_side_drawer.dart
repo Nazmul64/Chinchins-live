@@ -13,6 +13,8 @@ import '../../kyc/screens/kyc_verification_screen.dart';
 import '../../bag/screens/my_bag_screen.dart';
 import '../../store/screens/store_screen.dart';
 import '../../social/screens/social_feed_screen.dart';
+import '../../host/screens/host_center_screen.dart';
+import '../../wallet/screens/coin_history_screen.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
 
 class AppSideDrawer extends StatefulWidget {
@@ -230,6 +232,32 @@ class _AppSideDrawerState extends State<AppSideDrawer> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const SocialFeedScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.stars_rounded,
+                    iconColor: const Color(0xFFF59E0B),
+                    title: 'Host Center (Levels, Docs & Live History)',
+                    subtitle: 'Track host level milestones, documents & past lives',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const HostCenterScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.history_rounded,
+                    iconColor: const Color(0xFF10B981),
+                    title: 'Coin History (5 Categories)',
+                    subtitle: 'Plan buys, admin adjustments & gift coin logs',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const CoinHistoryScreen()),
                       );
                     },
                   ),

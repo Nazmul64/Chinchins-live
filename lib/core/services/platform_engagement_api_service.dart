@@ -219,4 +219,74 @@ class PlatformEngagementApiService {
       return false;
     }
   }
+
+  /* ==================== HOST DOCUMENTS, HOST LEVELS, LIVE HISTORY, COIN HISTORY, COIN PLANS ==================== */
+
+  static Future<List<Map<String, dynamic>>> getHostDocuments() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.hostDocuments), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> getHostLevels() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.hostLevels), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) {}
+    return {'earned_coins': 0, 'data': []};
+  }
+
+  static Future<List<Map<String, dynamic>>> getLiveStreamHistory({String type = 'all', bool mine = false}) async {
+    try {
+      final uri = Uri.parse(ApiConstants.liveHistory).replace(queryParameters: {
+        'type': type,
+        if (mine) 'mine': '1',
+      });
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<Map<String, dynamic>>> getCoinHistory(String tab) async {
+    try {
+      final uri = Uri.parse(ApiConstants.coinHistory).replace(queryParameters: {'tab': tab});
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<Map<String, dynamic>>> getCoinPlans() async {
+    try {
+      final res = await http.get(Uri.parse(ApiConstants.coinPlans), headers: await _headers()).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data'].map((e) => Map<String, dynamic>.from(e)));
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
 }

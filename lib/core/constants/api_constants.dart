@@ -416,4 +416,9 @@ class ApiConstants {
   static String socialPostComments(dynamic id) => '$baseUrl/social/posts/$id/comments';
   static String get fakeLiveStreams => '$baseUrl/live/fake-streams';
   static String get flaggedContentReport => '$baseUrl/flagged-content/report';
+  static String get hostDocuments => '$baseUrl/host/documents';
+  static String get hostLevels => '$baseUrl/host/levels';
+  static String get liveHistory => '$baseUrl/live/history';
+  static String get coinHistory => '$baseUrl/wallet/coin-history';
+  static String get coinPlans => '$baseUrl/coin-plans';
 }
