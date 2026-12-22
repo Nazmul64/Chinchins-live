@@ -429,4 +429,20 @@ class ApiConstants {
   static String get activeAgencies => '$baseUrl/agencies/active';
   static String get hostApply => '$baseUrl/host/apply';
   static String get currencies => '$baseUrl/currencies';
+
+  // Co-Host / VS Live Streaming System Endpoints
+  static String get cohostEligibleHosts => '$baseUrl/cohost/eligible-hosts';
+  static String get cohostInvite => '$baseUrl/cohost/invite';
+  static String get cohostAccept => '$baseUrl/cohost/accept';
+  static String get cohostReject => '$baseUrl/cohost/reject';
+  static String get cohostCancel => '$baseUrl/cohost/cancel';
+  static String get cohostInvitations => '$baseUrl/cohost/invitations';
+  static String get cohostStatus => '$baseUrl/cohost/status';
+  static String cohostSessionById(dynamic id) => '$baseUrl/cohost/session/$id';
+  static String get cohostConfirmJoined => '$baseUrl/cohost/confirm-joined';
+  static String get cohostConnectionStatus => '$baseUrl/cohost/connection-status';
+  static String get cohostLeave => '$baseUrl/cohost/leave';
+  static String get cohostRemoveParticipant => '$baseUrl/cohost/remove-participant';
+  static String get cohostEnd => '$baseUrl/cohost/end';
+  static String get cohostRtcToken => '$baseUrl/cohost/rtc-token';
 }

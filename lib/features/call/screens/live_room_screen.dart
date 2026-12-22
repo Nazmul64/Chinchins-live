@@ -33,10 +33,11 @@ import '../widgets/top_gift_alert_banner.dart';
 import '../widgets/host_on_call_photo_carousel.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
+import '../../cohost/widgets/cohost_vs_animation_overlay.dart';
 import 'video_call_screen.dart';
 
-/// Auto-hiding VS Banner when Co-Host / PK connects (fades out after 2 seconds)
-class CoHostVSBanner extends StatefulWidget {
+/// Auto-hiding Animated VS Overlay when Co-Host / PK connects (2 seconds glowing VS badge)
+class CoHostVSBanner extends StatelessWidget {
   final String hostName;
   final String guestName;
   final String? hostAvatar;
@@ -51,100 +52,10 @@ class CoHostVSBanner extends StatefulWidget {
   });
 
   @override
-  State<CoHostVSBanner> createState() => _CoHostVSBannerState();
-}
-
-class _CoHostVSBannerState extends State<CoHostVSBanner> with SingleTickerProviderStateMixin {
-  bool _visible = true;
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-    _fadeAnimation = CurvedAnimation(parent: _fadeController, curve: Curves.easeInOut);
-    _fadeController.forward();
-
-    // 2 seconds auto-hide
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) {
-        _fadeController.reverse().then((_) {
-          if (mounted) setState(() => _visible = false);
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!_visible) return const SizedBox.shrink();
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white24, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.6),
-                blurRadius: 10,
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (widget.hostAvatar != null && widget.hostAvatar!.isNotEmpty) ...[
-                CircleAvatar(
-                  radius: 12,
-                  backgroundImage: CachedNetworkImageProvider(widget.hostAvatar!),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                widget.hostName,
-                style: const TextStyle(color: Color(0xFF00C9FF), fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  "VS",
-                  style: TextStyle(
-                    color: Color(0xFFFF1744),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 14,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ),
-              Text(
-                widget.guestName,
-                style: const TextStyle(color: Color(0xFFFF5252), fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              if (widget.guestAvatar != null && widget.guestAvatar!.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                CircleAvatar(
-                  radius: 12,
-                  backgroundImage: CachedNetworkImageProvider(widget.guestAvatar!),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return CohostVsAnimationOverlay(
+      hostAName: hostName,
+      hostBName: guestName,
     );
   }
 }
