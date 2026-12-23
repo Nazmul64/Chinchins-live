@@ -933,26 +933,31 @@ class _MeScreenState extends State<MeScreen> {
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                   ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.settings_rounded, color: Color(0xFF00E5FF), size: 22),
                       ),
-                      child: const Icon(Icons.settings_rounded, color: Color(0xFF00E5FF), size: 22),
+                      title: const Text(
+                        'Settings',
+                        style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                        );
+                      },
                     ),
-                    title: const Text(
-                      'Settings',
-                      style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const SettingsScreen()),
-                      );
-                    },
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -964,30 +969,35 @@ class _MeScreenState extends State<MeScreen> {
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: const Color(0xFFFF5252).withValues(alpha: 0.25)),
                   ),
-                  child: ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFF5252).withValues(alpha: 0.16),
-                        shape: BoxShape.circle,
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF5252).withValues(alpha: 0.16),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
                       ),
-                      child: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
+                      title: const Text(
+                        'Report a Problem / Safety Feedback',
+                        style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text(
+                        'Child safety & moderation support inside the app',
+                        style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+                      onTap: () {
+                        SafetyReportSheet.show(
+                          context,
+                          targetType: 'general_feedback',
+                        );
+                      },
                     ),
-                    title: const Text(
-                      'Report a Problem / Safety Feedback',
-                      style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: const Text(
-                      'Child safety & moderation support inside the app',
-                      style: TextStyle(color: Colors.white54, fontSize: 11.5),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
-                    onTap: () {
-                      SafetyReportSheet.show(
-                        context,
-                        targetType: 'general_feedback',
-                      );
-                    },
                   ),
                 ),
                 const SizedBox(height: 14),

@@ -32,13 +32,14 @@ class CachedImageLoader extends StatelessWidget {
       return url.replaceFirst('file://', '');
     }
 
-    // If it is a local device absolute file path
-    if (File(url).existsSync() ||
-        (url.startsWith('/') &&
-            !url.startsWith('/storage') &&
-            !url.startsWith('/uploads') &&
-            !url.startsWith('/profiles') &&
-            !url.startsWith('/avatars'))) {
+    // If it is a local device absolute file path (mobile/desktop only — skipped on Web)
+    if (!kIsWeb &&
+        (File(url).existsSync() ||
+            (url.startsWith('/') &&
+                !url.startsWith('/storage') &&
+                !url.startsWith('/uploads') &&
+                !url.startsWith('/profiles') &&
+                !url.startsWith('/avatars')))) {
       return url;
     }
 

@@ -2576,22 +2576,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        widget.host.name,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(maxWidth: 90),
+                                        child: Text(
+                                          widget.host.name,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                    ),
-                                    const SizedBox(width: 3),
+                                      const SizedBox(width: 3),
                                     // Host Level Capsule
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.8),
@@ -2607,6 +2611,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                                     const SizedBox(width: 2),
                                     const Icon(Icons.check_circle_rounded, color: Color(0xFFFF1744), size: 10),
                                   ],
+                                ),
                                 ),
                                 Row(
                                   mainAxisSize: MainAxisSize.min,

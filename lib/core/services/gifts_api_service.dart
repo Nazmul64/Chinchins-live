@@ -190,12 +190,14 @@ class GiftsApiService {
           final data = json['data'] ?? json;
 
           // Parse user balance
-          if (data['user_balance'] != null) {
+          if (data is Map && data['user_balance'] != null) {
             final b = data['user_balance'];
             if (b is Map && b['coins'] != null) {
               _userCoinBalance = b['coins'] is int ? b['coins'] : int.tryParse('${b['coins']}');
             } else if (b is int) {
               _userCoinBalance = b;
+            } else {
+              _userCoinBalance = int.tryParse('$b');
             }
           }
 
