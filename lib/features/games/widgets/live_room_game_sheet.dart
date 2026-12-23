@@ -49,16 +49,23 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final resp = await GameSessionApiService.fetchLiveRoomGames(widget.roomId);
+    List<Map<String, dynamic>> loadedGames = [];
+    Map<String, dynamic>? activeSess;
+    if (resp != null) {
+      if (resp['data'] is List) {
+        loadedGames = List<Map<String, dynamic>>.from(resp['data'].map((e) => Map<String, dynamic>.from(e)));
+      }
+      if (resp['active_session'] is Map) {
+        activeSess = Map<String, dynamic>.from(resp['active_session']);
+      }
+    }
+    if (loadedGames.isEmpty) {
+      loadedGames = await GameSessionApiService.fetchGames(inLive: true);
+    }
     if (!mounted) return;
     setState(() {
-      if (resp != null) {
-        if (resp['data'] is List) {
-          _games = List<Map<String, dynamic>>.from(resp['data'].map((e) => Map<String, dynamic>.from(e)));
-        }
-        if (resp['active_session'] is Map) {
-          _activeSession = Map<String, dynamic>.from(resp['active_session']);
-        }
-      }
+      _games = loadedGames;
+      _activeSession = activeSess;
       _loading = false;
     });
   }

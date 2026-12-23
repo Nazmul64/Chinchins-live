@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 class ApiConstants {
-  // Toggle between Local Development Server & Production Hosting
-  static const bool isLocalMode = false;
+  // Automatically uses Local Laravel (127.0.0.1:8000) when testing in Chrome Web,
+  // and Live Production Hosting (https://chinchins.live) on Android/iOS builds!
+  static const bool isLocalMode = kIsWeb;
 
   static const String liveDomain = isLocalMode
       ? 'http://127.0.0.1:8000'

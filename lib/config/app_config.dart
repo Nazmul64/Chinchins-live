@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 class AppConfig {
-  static const bool isLocalMode = false;
+  static const bool isLocalMode = kIsWeb;
 
   // Base REST API URL
   static const String baseUrl = isLocalMode
