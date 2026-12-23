@@ -11,6 +11,7 @@ import '../../../core/services/device_registration_service.dart';
 import '../../../core/services/notification_api_service.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../explore/screens/hot_explore_screen.dart';
+import '../../games/screens/games_hub_screen.dart';
 import '../../messages/screens/messages_screen.dart';
 import '../../me/screens/me_screen.dart';
 import '../../call/screens/incoming_call_screen.dart';
@@ -54,6 +55,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
       refreshOnStart: widget.refreshOnStart,
     ),
+    const GamesHubScreen(),
     const MessagesScreen(),
     const MeScreen(),
   ];
@@ -484,7 +486,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               label: 'Home',
             ),
 
-            // 2. Center Go Live "+" Button (TikTok Style)
+            // 2. Games Center (32 Games)
+            _buildCustomNavItem(
+              index: 1,
+              icon: Icons.sports_esports_rounded,
+              unselectedIcon: Icons.sports_esports_outlined,
+              label: 'Games',
+            ),
+
+            // 3. Center Glowing Go Live Button
             GestureDetector(
               onTap: () {
                 Navigator.push(
@@ -494,32 +504,32 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               },
               child: Container(
                 width: 48,
-                height: 36,
+                height: 48,
                 decoration: BoxDecoration(
+                  shape: BoxShape.circle,
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFFF2A6D), Color(0xFFFF0055)],
+                    colors: [Color(0xFFFF2A6D), Color(0xFFFF007F)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFF2A6D).withValues(alpha: 0.5),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
+                      color: const Color(0xFFFF2A6D).withValues(alpha: 0.55),
+                      blurRadius: 14,
+                      spreadRadius: 1,
                     ),
                   ],
                 ),
                 child: const Center(
-                  child: Icon(Icons.add_rounded, color: Colors.white, size: 26),
+                  child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
                 ),
               ),
             ),
 
-            // 3. Inbox with dynamic unread badge
+            // 4. Inbox with dynamic unread badge
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _currentIndex = 1),
+              onTap: () => setState(() => _currentIndex = 2),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 child: Column(
@@ -529,8 +539,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       clipBehavior: Clip.none,
                       children: [
                         Icon(
-                          _currentIndex == 1 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
-                          color: _currentIndex == 1 ? const Color(0xFFFF2A6D) : Colors.white60,
+                          _currentIndex == 2 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                          color: _currentIndex == 2 ? const Color(0xFFFF2A6D) : Colors.white60,
                           size: 22,
                         ),
                         ValueListenableBuilder<int>(
@@ -567,9 +577,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     Text(
                       'Inbox',
                       style: TextStyle(
-                        color: _currentIndex == 1 ? const Color(0xFFFF2A6D) : Colors.white60,
+                        color: _currentIndex == 2 ? const Color(0xFFFF2A6D) : Colors.white60,
                         fontSize: 10,
-                        fontWeight: _currentIndex == 1 ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: _currentIndex == 2 ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),
                   ],
@@ -577,9 +587,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ),
             ),
 
-            // 4. Profile / Me
+            // 5. Profile / Me
             _buildCustomNavItem(
-              index: 2,
+              index: 3,
               icon: Icons.person_rounded,
               unselectedIcon: Icons.person_outline_rounded,
               label: 'Profile',

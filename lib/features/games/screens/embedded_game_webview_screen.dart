@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../services/game_session_api_service.dart';
 
@@ -35,7 +37,7 @@ class EmbeddedGameWebViewScreen extends StatefulWidget {
 }
 
 class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
   double _progress = 0.0;
   bool _hasError = false;
   String _errorMessage = '';
@@ -44,6 +46,12 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      // On Chrome Web preview, webview_flutter is mobile-only — open game cleanly in-browser
+      WidgetsBinding.instance.addPostFrameCallback((_) => _launchForWebPreview());
+      return;
+    }
+
     final allowedHost = Uri.tryParse(widget.gameUrl)?.host ?? '';
 
     _controller = WebViewController()
@@ -85,6 +93,13 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
       ..loadRequest(Uri.parse(widget.gameUrl));
   }
 
+  Future<void> _launchForWebPreview() async {
+    final uri = Uri.tryParse(widget.gameUrl);
+    if (uri != null) {
+      await launchUrl(uri, webOnlyWindowName: '_blank');
+    }
+  }
+
   Future<void> _handleJsMessage(String raw) async {
     try {
       final decoded = jsonDecode(raw);
@@ -118,9 +133,46 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
   }
 
   Widget _buildWebViewBody() {
+    if (kIsWeb || _controller == null) {
+      return Container(
+        color: const Color(0xFF0B0914),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sports_esports_rounded, color: Color(0xFFE91E63), size: 54),
+            const SizedBox(height: 14),
+            Text(
+              widget.gameName,
+              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Android/iOS-এ এটি সরাসরি Embedded WebView-তে চলে।\nChrome Web প্রিভিউতে গেমটি খেলতে নিচের বাটনে চাপুন:',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE91E63),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
+              onPressed: _launchForWebPreview,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Play Game Now', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Stack(
       children: [
-        WebViewWidget(controller: _controller),
+        WebViewWidget(controller: _controller!),
         if (_progress < 1.0 && !_hasError)
           Positioned(
             top: 0,
@@ -158,7 +210,7 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
                   style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE91E63), foregroundColor: Colors.white),
                   onPressed: () {
                     setState(() => _hasError = false);
-                    _controller.reload();
+                    _controller?.reload();
                   },
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('Retry'),
@@ -271,7 +323,7 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 20),
-            onPressed: () => _controller.reload(),
+            onPressed: () => kIsWeb ? _launchForWebPreview() : _controller?.reload(),
           ),
         ],
       ),

@@ -106,11 +106,11 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
                   child: _buildVerifiedBadge(),
                 ),
 
-              // E. Bottom-Left Host Name, Age & Country Pill
+              // E. Bottom-Left Host Name, Country & Level Pill (Clean — no age pill!)
               Positioned(
                 left: 10,
                 bottom: 10,
-                right: 64, // Leave space for circular video call button
+                right: 54, // Clean breathing room for compact video button
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -120,7 +120,7 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
                       model.name,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.bold,
                         shadows: [
                           Shadow(color: Colors.black87, blurRadius: 4),
@@ -131,57 +131,15 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
                     ),
                     const SizedBox(height: 5),
 
-                    // Row with Age & Country Pill
+                    // Clean Country Flag + Full Country Name Pill (No age!)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Pink Heart Age Pill (❤️ 22)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                Color(0xFFFF2A6D),
-                                Color(0xFFFF007F),
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFF2A6D).withValues(alpha: 0.4),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.favorite,
-                                color: Colors.white,
-                                size: 10.5,
-                              ),
-                              const SizedBox(width: 3.5),
-                              Text(
-                                '${model.age > 0 ? model.age : (model.likeMeCount > 0 ? model.likeMeCount : 22)}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-
-                        // Country Flag & Name Pill (🌐 BD / Country)
                         Flexible(
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.55),
+                              color: Colors.black.withValues(alpha: 0.58),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(color: Colors.white24, width: 0.7),
                             ),
@@ -190,16 +148,16 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
                               children: [
                                 Text(
                                   model.countryFlag,
-                                  style: const TextStyle(fontSize: 11),
+                                  style: const TextStyle(fontSize: 11.5),
                                 ),
                                 if (model.location.trim().isNotEmpty) ...[
-                                  const SizedBox(width: 3.5),
+                                  const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
                                       model.location.trim(),
                                       style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w600,
                                       ),
                                       maxLines: 1,
