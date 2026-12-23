@@ -19,6 +19,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
   List<Map<String, dynamic>> _featured = [];
   List<Map<String, dynamic>> _recent = [];
   List<Map<String, dynamic>> _categories = [];
+  Map<String, dynamic>? _myXp;
   String _selectedCategory = 'all';
   String _searchQuery = '';
   bool _loading = true;
@@ -50,14 +51,65 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
       if (!inLive) GameSessionApiService.fetchRecentGames() else Future.value(<Map<String, dynamic>>[]),
       GameSessionApiService.fetchCategories(),
     ]);
+    final xpData = await GameSessionApiService.fetchMyXp();
     if (!mounted) return;
     setState(() {
       _games = results[0];
       _featured = results[1];
       _recent = results[2];
       _categories = results[3];
+      _myXp = xpData;
       _loading = false;
     });
+  }
+
+  Future<void> _openLeaderboardSheet() async {
+    final list = await GameSessionApiService.fetchLeaderboard();
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF130F26),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 42, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4))),
+            const SizedBox(height: 12),
+            const Text('🏆 Free Games XP Leaderboard', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            if (list.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('Play any free game to climb the leaderboard!', style: TextStyle(color: Colors.white54)),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: list.length,
+                  separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
+                  itemBuilder: (_, i) {
+                    final p = list[i];
+                    return ListTile(
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: i == 0 ? Colors.amber : (i == 1 ? Colors.blueGrey : const Color(0xFF7C3AED)),
+                        child: Text('#${p['rank']}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                      title: Text(p['name']?.toString() ?? 'Player', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                      subtitle: Text('Lv.${p['game_level'] ?? 1} • ${p['games_played'] ?? 0} Played • ${p['games_won'] ?? 0} Wins', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      trailing: Text('${p['total_xp'] ?? 0} XP', style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 13)),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _filterGames() async {
@@ -244,6 +296,7 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         actions: [
+          IconButton(icon: const Icon(Icons.emoji_events_rounded, color: Colors.amberAccent), tooltip: 'Leaderboard', onPressed: _openLeaderboardSheet),
           IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loadAll),
         ],
       ),
@@ -253,6 +306,48 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
               ? const Center(child: CircularProgressIndicator(color: Color(0xFFE91E63)))
               : CustomScrollView(
                   slivers: [
+                    // Free Entertainment XP Wallet Banner (Separate from Coin Wallet)
+                    if (_myXp != null)
+                      SliverToBoxAdapter(
+                        child: Container(
+                          margin: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(colors: [Color(0xFF2E1065), Color(0xFF831843)]),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.bolt_rounded, color: Colors.amberAccent, size: 24),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Lv.${_myXp!['game_level'] ?? 1} • ${_myXp!['total_xp'] ?? 0} XP  (Rank #${_myXp!['global_rank'] ?? 1})',
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
+                                    const Text(
+                                      '100% Free Entertainment • Entry Fee: 0 Coins',
+                                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              InkWell(
+                                onTap: _openLeaderboardSheet,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(12)),
+                                  child: const Text('🏆 Rank', style: TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     // Search Bar
                     SliverToBoxAdapter(
                       child: Padding(

@@ -458,6 +458,8 @@ class ApiConstants {
   static String get gamesFeatured => '$baseUrl/games/featured';
   static String get gamesCategories => '$baseUrl/games/categories';
   static String get gamesRecent => '$baseUrl/games/recent';
+  static String get gamesLeaderboard => '$baseUrl/games/leaderboard';
+  static String get gamesMyXp => '$baseUrl/games/my-xp';
   static String gameDetail(String id) => '$baseUrl/games/$id';
   static String gameLaunch(String id) => '$baseUrl/games/$id/launch';
   static String gamePlay(String gameKey) => '$baseUrl/games/$gameKey/play';

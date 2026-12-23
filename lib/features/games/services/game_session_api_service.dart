@@ -86,6 +86,38 @@ class GameSessionApiService {
     return [];
   }
 
+  static Future<Map<String, dynamic>?> fetchMyXp() async {
+    try {
+      final res = await http
+          .get(Uri.parse(ApiConstants.gamesMyXp), headers: await _headers())
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is Map) {
+          return Map<String, dynamic>.from(decoded['data']);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchLeaderboard() async {
+    try {
+      final res = await http
+          .get(Uri.parse(ApiConstants.gamesLeaderboard), headers: await _headers())
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(
+            decoded['data'].map((e) => Map<String, dynamic>.from(e)),
+          );
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
   static Future<Map<String, dynamic>?> launchGame(
     String gameIdOrSlug, {
     bool inLive = false,
