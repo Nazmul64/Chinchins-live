@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -52,7 +53,7 @@ class FirebasePushService {
 
   /// Initialize Firebase Core, Messaging, permissions, listeners, and real FCM token sync
   static Future<void> init() async {
-    if (_initialized) return;
+    if (_initialized || kIsWeb) return;
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
@@ -102,6 +103,7 @@ class FirebasePushService {
 
   /// Fetch real FCM token from Firebase SDK (never returns dummy placeholder)
   static Future<String?> getRealFcmToken() async {
+    if (kIsWeb) return null;
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
@@ -148,10 +150,10 @@ class FirebasePushService {
         'fcm_token': fcmToken,
         'token': fcmToken,
         'device_id': deviceId,
-        'device_type': Platform.isIOS ? 'ios' : 'android',
-        'device_brand': Platform.isIOS ? 'Apple' : 'Android',
-        'device_model': Platform.isIOS ? 'iPhone' : 'Android Smartphone',
-        'os_version': Platform.operatingSystemVersion,
+        'device_type': kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android'),
+        'device_brand': kIsWeb ? 'Browser' : (Platform.isIOS ? 'Apple' : 'Android'),
+        'device_model': kIsWeb ? 'Chrome Web' : (Platform.isIOS ? 'iPhone' : 'Android Smartphone'),
+        'os_version': kIsWeb ? 'Web' : Platform.operatingSystemVersion,
         'app_version': '1.0.10',
         'package_name': 'com.chinchins.chinchins_live',
         if (effectiveUserId != null) 'user_id': effectiveUserId,

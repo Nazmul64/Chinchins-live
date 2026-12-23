@@ -155,11 +155,16 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
                 fit: StackFit.expand,
                 children: [
                   (g['thumbnail_url']?.toString().isNotEmpty ?? false)
-                      ? Image.network(
-                          g['thumbnail_url'].toString(),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Center(
-                            child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 42)),
+                      ? Container(
+                          color: const Color(0xFF0F172A),
+                          child: Image.network(
+                            g['thumbnail_url'].toString(),
+                            fit: BoxFit.contain,
+                            width: double.infinity,
+                            height: double.infinity,
+                            errorBuilder: (_, __, ___) => Center(
+                              child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 42)),
+                            ),
                           ),
                         )
                       : Center(

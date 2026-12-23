@@ -426,12 +426,32 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       } else if (livekitUrl.startsWith('https://')) {
         livekitUrl = livekitUrl.replaceFirst('https://', 'wss://');
       }
-      await _liveKitRoom!.connect(livekitUrl, token);
+
+      // Connect with autoSubscribe enabled and automatic retry on transient network errors
+      try {
+        await _liveKitRoom!.connect(
+          livekitUrl,
+          token,
+          connectOptions: const ConnectOptions(autoSubscribe: true),
+        );
+      } catch (firstErr) {
+        AppLogger.warn('LiveKitConnect', 'First connect attempt failed ($firstErr), retrying in 800ms...');
+        await Future.delayed(const Duration(milliseconds: 800));
+        await _liveKitRoom!.connect(
+          livekitUrl,
+          token,
+          connectOptions: const ConnectOptions(autoSubscribe: true),
+        );
+      }
 
       // ⚡ Mandate 1: Immediately enable and publish microphone (and camera for video calls)
-      await _liveKitRoom!.localParticipant?.setMicrophoneEnabled(true);
+      try {
+        await _liveKitRoom!.localParticipant?.setMicrophoneEnabled(true);
+      } catch (_) {}
       if (widget.callType.toLowerCase() != 'audio') {
-        await _liveKitRoom!.localParticipant?.setCameraEnabled(true);
+        try {
+          await _liveKitRoom!.localParticipant?.setCameraEnabled(true);
+        } catch (_) {}
       }
 
       _updateLocalLiveKitVideoTrack();
@@ -441,6 +461,20 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       } catch (_) {}
 
       _updateLiveKitRemoteTrack();
+
+      // If partner already joined the LiveKit room before we finished connecting, mark connected immediately!
+      if (_liveKitRoom != null && _liveKitRoom!.remoteParticipants.isNotEmpty && mounted) {
+        setState(() {
+          _isConnectingCall = false;
+          _isCallAccepted = true;
+        });
+        _cancelPartnerLeftTimer();
+        CallSoundManager.stopRingtone();
+        if (!_hasStartedTimer) {
+          _hasStartedTimer = true;
+          _startTimer();
+        }
+      }
     } catch (e) {
       debugPrint('[VideoCallScreen] LiveKit connect error: $e');
     }

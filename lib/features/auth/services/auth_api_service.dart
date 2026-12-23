@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/api_constants.dart';
@@ -58,11 +59,8 @@ class AuthApiService {
           : (cleanFirst.isNotEmpty ? cleanFirst : derivedName);
 
       final deviceId = await DeviceRegistrationService.getOrCreateDeviceId();
-      final fcmToken = await FirebasePushService.getRealFcmToken() ?? '';
-      String deviceType = 'android';
-      if (Platform.isIOS) {
-        deviceType = 'ios';
-      }
+      final fcmToken = kIsWeb ? '' : (await FirebasePushService.getRealFcmToken() ?? '');
+      String deviceType = kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android');
 
       final Map<String, dynamic> requestPayload = {
         'name': derivedName,
@@ -213,11 +211,8 @@ class AuthApiService {
     try {
       final cleanId = identifier.trim();
       final deviceId = await DeviceRegistrationService.getOrCreateDeviceId();
-      final fcmToken = await FirebasePushService.getRealFcmToken() ?? '';
-      String deviceType = 'android';
-      if (Platform.isIOS) {
-        deviceType = 'ios';
-      }
+      final fcmToken = kIsWeb ? '' : (await FirebasePushService.getRealFcmToken() ?? '');
+      String deviceType = kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android');
 
       final Map<String, dynamic> requestPayload = {
         'phone': cleanId,

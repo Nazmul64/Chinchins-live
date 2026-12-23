@@ -512,7 +512,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         padding: EdgeInsets.only(left: 4, bottom: 8),
                         child: Text(
                           'Preferred Currency',
-                          style: TextStyle(color: AppColors.textLight, fontSize: 13, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                       ),
                       InkWell(

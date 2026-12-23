@@ -1,17 +1,23 @@
 class AppConfig {
+  static const bool isLocalMode = false;
+
   // Base REST API URL
-  static const String baseUrl = 'https://chinchins.live/api';
+  static const String baseUrl = isLocalMode
+      ? 'http://127.0.0.1:8000/api'
+      : 'https://chinchins.live/api';
 
   // WebSocket & Reverb (Pusher) Credentials
   static const String reverbAppKey = 'chinchins-key';
-  static const String reverbHost = 'chinchins.live';
-  static const int reverbPort = 443;
+  static const String reverbHost = isLocalMode ? '127.0.0.1' : 'chinchins.live';
+  static const int reverbPort = isLocalMode ? 8080 : 443;
   static const int reverbWsPort = 8080;
-  static const int reverbWssPort = 443;
-  static const bool reverbUseTLS = true;
-  static const String reverbScheme = 'https';
+  static const int reverbWssPort = isLocalMode ? 8080 : 443;
+  static const bool reverbUseTLS = !isLocalMode;
+  static const String reverbScheme = isLocalMode ? 'http' : 'https';
   static const String reverbWsPath = '/ws';
-  static const String authEndpoint = 'https://chinchins.live/api/broadcasting/auth';
+  static const String authEndpoint = isLocalMode
+      ? 'http://127.0.0.1:8000/api/broadcasting/auth'
+      : 'https://chinchins.live/api/broadcasting/auth';
 
   // WebRTC ICE Servers (STUN/TURN) Config
   static const Map<String, dynamic> rtcConfiguration = {

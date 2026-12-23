@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -91,14 +92,15 @@ class CachedImageLoader extends StatelessWidget {
 
     Widget imageWidget;
 
-    // 1. Local device file check
-    if (cleanUrl.isNotEmpty &&
+    // 1. Local device file check (mobile/desktop only — skipped on Chrome Web)
+    if (!kIsWeb &&
+        cleanUrl.isNotEmpty &&
         (File(cleanUrl).existsSync() || (cleanUrl.startsWith('/') && !cleanUrl.startsWith('http')))) {
       final file = File(cleanUrl);
       if (file.existsSync()) {
         if (cleanUrl.toLowerCase().endsWith('.svg')) {
-          imageWidget = SvgPicture.file(
-            file,
+          imageWidget = SvgPicture.memory(
+            file.readAsBytesSync(),
             width: width,
             height: height,
             fit: fit,

@@ -222,7 +222,10 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
                                 children: [
                                   Expanded(
                                     child: (g['thumbnail_url']?.toString().isNotEmpty ?? false)
-                                        ? Image.network(g['thumbnail_url'].toString(), width: double.infinity, fit: BoxFit.cover)
+                                        ? Container(
+                                            color: const Color(0xFF0F172A),
+                                            child: Image.network(g['thumbnail_url'].toString(), width: double.infinity, fit: BoxFit.contain),
+                                          )
                                         : Center(child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 30))),
                                   ),
                                   Padding(

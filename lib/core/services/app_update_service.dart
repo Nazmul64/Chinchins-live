@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -22,7 +23,7 @@ class AppUpdateService {
     try {
       final token = await AuthApiService.getToken();
       final url = Uri.parse(ApiConstants.appCheckUpdate);
-      final platform = Platform.isIOS ? 'ios' : 'android';
+      final platform = kIsWeb ? 'web' : (Platform.isIOS ? 'ios' : 'android');
 
       final requestPayload = {
         'app_version': currentAppVersion,

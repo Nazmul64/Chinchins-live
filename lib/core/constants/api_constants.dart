@@ -1,12 +1,16 @@
 class ApiConstants {
-  // Live Production Server
-  static const String liveDomain = 'https://chinchins.live';
-  static const String baseUrl = 'https://chinchins.live/api';
+  // Toggle between Local Development Server & Production Hosting
+  static const bool isLocalMode = false;
+
+  static const String liveDomain = isLocalMode
+      ? 'http://127.0.0.1:8000'
+      : 'https://chinchins.live';
+  static const String baseUrl = '$liveDomain/api';
 
   // WebSocket / Reverb Config
-  static const String reverbHost = 'chinchins.live';
-  static const int reverbPort = 443;
-  static const String reverbScheme = 'https';
+  static const String reverbHost = isLocalMode ? '127.0.0.1' : 'chinchins.live';
+  static const int reverbPort = isLocalMode ? 8080 : 443;
+  static const String reverbScheme = isLocalMode ? 'http' : 'https';
   static const String reverbKey = 'chinchins-key';
 
   // Auth endpoints

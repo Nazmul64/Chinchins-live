@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_constants.dart';
@@ -71,23 +72,42 @@ class DeviceRegistrationService {
       );
 
       String deviceType = 'android';
-      if (Platform.isIOS) {
-        deviceType = 'ios';
-      } else if (Platform.isWindows) {
-        deviceType = 'windows';
-      } else if (Platform.isMacOS) {
-        deviceType = 'macos';
-      } else if (Platform.isLinux) {
-        deviceType = 'linux';
+      String deviceBrand = 'Android';
+      String deviceModel = 'Android Smartphone';
+      String osVersion = 'Web';
+      if (kIsWeb) {
+        deviceType = 'web';
+        deviceBrand = 'Browser';
+        deviceModel = 'Chrome Web';
+        osVersion = 'Web';
+      } else {
+        if (Platform.isIOS) {
+          deviceType = 'ios';
+          deviceBrand = 'Apple';
+          deviceModel = 'iPhone';
+        } else if (Platform.isWindows) {
+          deviceType = 'windows';
+          deviceBrand = 'Desktop';
+          deviceModel = 'PC';
+        } else if (Platform.isMacOS) {
+          deviceType = 'macos';
+          deviceBrand = 'Apple';
+          deviceModel = 'Mac';
+        } else if (Platform.isLinux) {
+          deviceType = 'linux';
+          deviceBrand = 'Desktop';
+          deviceModel = 'PC';
+        }
+        osVersion = Platform.operatingSystemVersion;
       }
 
       final payload = {
         'user_id': effectiveUserId,
         'fcm_token': activeFcmToken,
         'device_type': deviceType,
-        'device_brand': Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'Apple' : 'Desktop'),
-        'device_model': Platform.isAndroid ? 'Android Smartphone' : (Platform.isIOS ? 'iPhone' : 'PC'),
-        'os_version': Platform.operatingSystemVersion,
+        'device_brand': deviceBrand,
+        'device_model': deviceModel,
+        'os_version': osVersion,
         'app_version': '1.0.0',
         'device_id': deviceId,
       };
@@ -144,19 +164,31 @@ class DeviceRegistrationService {
       }
 
       String deviceType = 'android';
-      if (Platform.isIOS) {
+      String deviceBrand = 'Android';
+      String deviceModel = 'Android Smartphone';
+      if (kIsWeb) {
+        deviceType = 'web';
+        deviceBrand = 'Browser';
+        deviceModel = 'Chrome Web';
+      } else if (Platform.isIOS) {
         deviceType = 'ios';
+        deviceBrand = 'Apple';
+        deviceModel = 'iPhone';
       } else if (Platform.isWindows) {
         deviceType = 'windows';
+        deviceBrand = 'Desktop';
+        deviceModel = 'PC';
       } else if (Platform.isMacOS) {
         deviceType = 'macos';
+        deviceBrand = 'Apple';
+        deviceModel = 'Mac';
       }
 
       final payload = {
         'fcm_token': activeFcmToken,
         'device_type': deviceType,
-        'device_brand': Platform.isAndroid ? 'Android' : (Platform.isIOS ? 'Apple' : 'Desktop'),
-        'device_model': Platform.isAndroid ? 'Android Smartphone' : (Platform.isIOS ? 'iPhone' : 'PC'),
+        'device_brand': deviceBrand,
+        'device_model': deviceModel,
       };
 
       final headers = <String, String>{
