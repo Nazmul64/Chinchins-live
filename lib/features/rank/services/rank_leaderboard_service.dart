@@ -210,4 +210,96 @@ class RankLeaderboardService {
     }
     return {'status': false, 'message': 'Unable to complete SVIP purchase'};
   }
+
+  /// GET /api/svip/overview — Current SVIP0-8 Membership, Monthly Points Progress & All Levels
+  static Future<Map<String, dynamic>> fetchSvipOverview() async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/svip/overview'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+      // Fallback to public /svip/levels if unauthenticated
+      final pubRes = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/svip/levels'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (pubRes.statusCode == 200) {
+        final decoded = jsonDecode(pubRes.body);
+        if (decoded is Map<String, dynamic>) {
+          return {
+            'status': true,
+            'current_level_number': 0,
+            'current_level_name': 'SVIP0',
+            'current_tier_label': 'Free Member',
+            'is_active': false,
+            'days_remaining': 0,
+            'monthly_progress': {
+              'current_points': 0,
+              'target_points': 400,
+              'remaining_points': 400,
+              'progress_ratio': 0.0,
+              'next_level_name': 'SVIP1',
+              'earn_rule_text': 'Earn 1 Point per 1,000 Diamonds',
+            },
+            'levels': decoded['levels'] ?? [],
+          };
+        }
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchSvipOverview error: $e');
+    }
+    return {'status': false, 'levels': []};
+  }
+
+  /// GET /api/svip/history
+  static Future<List<dynamic>> fetchSvipHistory() async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/svip/history'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['history'] is List) return decoded['history'] as List;
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// POST /api/svip/upgrade
+  static Future<Map<String, dynamic>> upgradeSvipLevel(int levelId, {String mode = 'auto'}) async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/svip/upgrade'),
+            headers: headers,
+            body: jsonEncode({'level_id': levelId, 'mode': mode}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] upgradeSvipLevel error: $e');
+    }
+    return {'status': false, 'message': 'Upgrade failed'};
+  }
+
+  /// POST /api/svip/renew
+  static Future<Map<String, dynamic>> renewSvipMembership() async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(Uri.parse('${ApiConstants.baseUrl}/svip/renew'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] renewSvipMembership error: $e');
+    }
+    return {'status': false, 'message': 'Renewal failed'};
+  }
 }

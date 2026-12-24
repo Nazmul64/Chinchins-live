@@ -10,228 +10,744 @@ class SvipMembershipScreen extends StatefulWidget {
 
 class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   bool _loading = true;
-  bool _purchasing = false;
-  Map<String, dynamic>? _myMembership;
-  List<Map<String, dynamic>> _packages = [];
+  bool _upgrading = false;
+  Map<String, dynamic> _overview = {};
+  List<Map<String, dynamic>> _levels = [];
+  int _selectedLevelNumber = 1;
+  String _selectedCategory = 'all'; // all, honor_identity, functional, management, exclusive_service
 
   @override
   void initState() {
     super.initState();
-    _loadData();
+    _loadOverview();
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadOverview() async {
     setState(() => _loading = true);
-    final results = await Future.wait([
-      RankLeaderboardService.fetchMySvipMembership(),
-      RankLeaderboardService.fetchSvipPackages(),
-    ]);
+    final res = await RankLeaderboardService.fetchSvipOverview();
     if (!mounted) return;
+    final rawLevels = res['levels'] is List ? res['levels'] as List : [];
+    final parsedLevels = rawLevels.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final curLvl = int.tryParse('${res['current_level_number'] ?? 0}') ?? 0;
+
     setState(() {
-      _myMembership = results[0] as Map<String, dynamic>;
-      _packages = results[1] as List<Map<String, dynamic>>;
+      _overview = res;
+      _levels = parsedLevels;
+      if (_levels.isNotEmpty) {
+        final target = curLvl > 0 ? curLvl : 1;
+        _selectedLevelNumber = parsedLevels.any((l) => l['level_number'] == target) ? target : 1;
+      }
       _loading = false;
     });
   }
 
-  Future<void> _buyPackage(Map<String, dynamic> pkg) async {
-    final pkgId = int.tryParse('${pkg['id']}') ?? 0;
-    if (pkgId <= 0 || _purchasing) return;
+  Map<String, dynamic>? get _selectedLevelData {
+    for (final l in _levels) {
+      if (l['level_number'] == _selectedLevelNumber) return l;
+    }
+    return _levels.isNotEmpty ? _levels.first : null;
+  }
+
+  Color _parseColor(String? hex, Color fallback) {
+    if (hex == null || hex.isEmpty) return fallback;
+    try {
+      return Color(int.parse(hex.replaceFirst('#', '0xFF')));
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  IconData _privilegeIcon(String? icon) {
+    switch (icon) {
+      case 'frame':
+        return Icons.filter_frames_rounded;
+      case 'sparkle':
+        return Icons.auto_awesome_rounded;
+      case 'crown':
+        return Icons.workspace_premium_rounded;
+      case 'card':
+        return Icons.badge_rounded;
+      case 'banner':
+        return Icons.flag_rounded;
+      case 'chat':
+        return Icons.chat_bubble_rounded;
+      case 'video':
+        return Icons.videocam_rounded;
+      case 'lock':
+        return Icons.lock_rounded;
+      case 'group':
+        return Icons.groups_rounded;
+      case 'phone':
+        return Icons.call_rounded;
+      case 'bolt':
+        return Icons.bolt_rounded;
+      case 'shield':
+        return Icons.shield_rounded;
+      case 'verified':
+        return Icons.verified_user_rounded;
+      case 'headset':
+        return Icons.headset_mic_rounded;
+      case 'gift':
+        return Icons.card_giftcard_rounded;
+      default:
+        return Icons.diamond_rounded;
+    }
+  }
+
+  Color _privilegeIconColor(String? icon) {
+    switch (icon) {
+      case 'frame':
+      case 'crown':
+      case 'lock':
+        return const Color(0xFFFFCA28);
+      case 'sparkle':
+      case 'gift':
+        return const Color(0xFFE879F9);
+      case 'video':
+      case 'group':
+      case 'chat':
+        return const Color(0xFF38BDF8);
+      case 'headset':
+      case 'verified':
+        return const Color(0xFF4ADE80);
+      default:
+        return const Color(0xFFA78BFA);
+    }
+  }
+
+  Future<void> _handleUpgrade() async {
+    final target = _selectedLevelData;
+    if (target == null || _upgrading) return;
+    final levelId = int.tryParse('${target['id']}') ?? 0;
+    final levelName = target['name']?.toString() ?? 'SVIP$_selectedLevelNumber';
+    final reqPts = target['required_points'] ?? 0;
+    final price = target['price_diamonds'] ?? 0;
+    final eligibleByPts = target['eligible_by_points'] == true;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1A1038),
-        title: Text('Activate ${pkg['name']}?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+        backgroundColor: const Color(0xFF1A0D3D),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFFFD700))),
+        title: Text('👑 Upgrade to $levelName?', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w800)),
         content: Text(
-          'Price: ${pkg['price']} Diamonds\nDuration: ${pkg['duration_days']} Days\nSVIP Points: +${pkg['svip_points']} pts',
-          style: const TextStyle(color: Colors.white70),
+          eligibleByPts
+              ? 'You have enough Monthly SVIP Points ($reqPts pts)!\nConfirm to activate $levelName privileges for ${target['duration_days'] ?? 30} days.'
+              : 'Unlock $levelName instantly for 💎 $price Diamonds (${target['duration_days'] ?? 30} days)\nor earn $reqPts Monthly SVIP Points!',
+          style: const TextStyle(color: Colors.white70, height: 1.4),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFCA28), foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFD700), foregroundColor: Colors.black),
-            child: const Text('Confirm', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: Text(eligibleByPts ? 'Upgrade with Points' : 'Upgrade (💎 $price)', style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
       ),
     );
 
     if (confirmed != true) return;
-    setState(() => _purchasing = true);
-    final res = await RankLeaderboardService.purchaseSvipPackage(pkgId);
+    setState(() => _upgrading = true);
+    final res = await RankLeaderboardService.upgradeSvipLevel(levelId, mode: eligibleByPts ? 'points' : 'diamonds');
     if (!mounted) return;
-    setState(() => _purchasing = false);
+    setState(() => _upgrading = false);
 
     final ok = res['status'] == true || res['success'] == true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(res['message']?.toString() ?? (ok ? 'SVIP Activated!' : 'Insufficient Diamonds or error')),
-        backgroundColor: ok ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+    if (ok) {
+      await _loadOverview();
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1A0D3D),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Color(0xFFFFD700), width: 1.5)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('👑', style: TextStyle(fontSize: 54)),
+              const SizedBox(height: 10),
+              Text('Welcome to $levelName!', style: const TextStyle(color: Color(0xFFFFD700), fontSize: 20, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 8),
+              const Text(
+                'Your SVIP Badge, Profile Frame, Entry Effect & Exclusive Privileges are now active!',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFCA28), foregroundColor: Colors.black),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Awesome!', style: TextStyle(fontWeight: FontWeight.w900)),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Insufficient Diamonds or Points'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showRulesAndHistorySheet() async {
+    final history = await RankLeaderboardService.fetchSvipHistory();
+    if (!mounted) return;
+    final mp = _overview['monthly_progress'] is Map ? _overview['monthly_progress'] as Map : {};
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF150B33),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('👑 SVIP Points & Rules', style: TextStyle(color: Color(0xFFFFD700), fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(
+                '• ${mp['earn_rule_text'] ?? 'Earn 1 Point per 1,000 Diamonds'}\n'
+                '• Monthly Points reset on the 1st of each month (Asia/Dhaka).\n'
+                '• All SVIP privileges (HD Call, Private Room Lock, Priority Support) are validated on the backend.',
+                style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
+              ),
+              const SizedBox(height: 14),
+              const Text('Upgrade & Renewal History', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              if (history.isEmpty)
+                const Text('No upgrades yet.', style: TextStyle(color: Colors.white54, fontSize: 12))
+              else
+                SizedBox(
+                  height: 140,
+                  child: ListView.builder(
+                    itemCount: history.length,
+                    itemBuilder: (_, i) {
+                      final h = history[i] as Map;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Text('👑', style: TextStyle(fontSize: 18)),
+                        title: Text('SVIP${h['from_level']} → SVIP${h['to_level']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                        subtitle: Text('${h['action_type']} · ${h['created_at'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
-    if (ok) {
-      await _loadData();
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isActive = _myMembership?['is_active'] == true;
-    final svipLevel = _myMembership?['svip_level'] ?? 0;
-    final daysRemaining = _myMembership?['days_remaining'] ?? 0;
+    final curLvlNum = int.tryParse('${_overview['current_level_number'] ?? 0}') ?? 0;
+    final curLvlName = _overview['current_level_name']?.toString() ?? 'SVIP0';
+    final curTierLabel = (_overview['current_tier_label']?.toString() ?? 'FREE MEMBER').toUpperCase();
+    final isActive = _overview['is_active'] == true;
+    final daysRemaining = int.tryParse('${_overview['days_remaining'] ?? 0}') ?? 0;
+    final mp = _overview['monthly_progress'] is Map ? _overview['monthly_progress'] as Map : {};
+    final curPts = int.tryParse('${mp['current_points'] ?? 0}') ?? 0;
+    final targetPts = int.tryParse('${mp['target_points'] ?? 400}') ?? 400;
+    final remPts = int.tryParse('${mp['remaining_points'] ?? 0}') ?? 0;
+    final ratio = (double.tryParse('${mp['progress_ratio'] ?? 0}') ?? 0.0).clamp(0.0, 1.0);
+    final nextLvlName = mp['next_level_name']?.toString() ?? 'SVIP1';
+
+    final sel = _selectedLevelData;
+    final rawPrivs = sel?['privileges'] is List ? (sel!['privileges'] as List).whereType<Map>().toList() : <Map>[];
+    final filteredPrivs = _selectedCategory == 'all'
+        ? rawPrivs
+        : rawPrivs.where((p) => p['category'] == _selectedCategory).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0824),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0E0824),
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('👑 ', style: TextStyle(fontSize: 20)),
-            Text('SVIP Membership', style: TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w800)),
-          ],
+      backgroundColor: const Color(0xFF0B0520),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0, -0.6),
+            radius: 1.2,
+            colors: [Color(0xFF2D116D), Color(0xFF140836), Color(0xFF090418)],
+          ),
         ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFFFD700)))
-          : RefreshIndicator(
-              onRefresh: _loadData,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  // Current SVIP Status Banner
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    margin: const EdgeInsets.only(bottom: 18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF5B21B6), Color(0xFF1E1042)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFFFD700).withValues(alpha: 0.7)),
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Top Bar
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 22),
+                      onPressed: () => Navigator.pop(context),
                     ),
-                    child: Row(
-                      children: [
-                        const Text('👑', style: TextStyle(fontSize: 40)),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isActive ? 'Active: SVIP $svipLevel Member' : 'Not an SVIP Member Yet',
-                                style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w800, fontSize: 16),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                isActive
-                                    ? '$daysRemaining days remaining · Historical SVIP ranking is permanently preserved.'
-                                    : 'Unlock SVIP Crown Badge, Exclusive Entry Effects, Profile Frames & SVIP Ranking Points!',
-                                style: const TextStyle(color: Colors.white70, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const Text('Choose Your SVIP Tier', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                  const SizedBox(height: 12),
-
-                  ..._packages.map((pkg) {
-                    final benefits = pkg['benefits'] is List ? List<String>.from(pkg['benefits']) : <String>[];
-                    final lvl = pkg['svip_level'] ?? 1;
-                    final isCurrent = isActive && svipLevel == lvl;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: lvl >= 4
-                              ? [const Color(0xFF5C3A00), const Color(0xFF21133A)]
-                              : [const Color(0xFF2A1659), const Color(0xFF160B32)],
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: isCurrent ? const Color(0xFF10B981) : const Color(0xFFFFD700).withValues(alpha: 0.45),
-                          width: isCurrent ? 2 : 1,
+                    const Expanded(
+                      child: Center(
+                        child: Text(
+                          'SVIP MEMBERSHIP',
+                          style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: 1.0),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFD700),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text('SVIP $lvl', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 12)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.help_outline_rounded, color: Colors.white, size: 26),
+                      onPressed: _showRulesAndHistorySheet,
+                    ),
+                  ],
+                ),
+              ),
+
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFFFCA28)))
+                    : RefreshIndicator(
+                        color: const Color(0xFFFFCA28),
+                        onRefresh: _loadOverview,
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                          children: [
+                            // 1. Hero Membership Progress Card
+                            _buildHeroCard(
+                              levelName: curLvlName,
+                              tierLabel: curTierLabel,
+                              curPts: curPts,
+                              targetPts: targetPts,
+                              remPts: remPts,
+                              ratio: ratio,
+                              nextLvlName: nextLvlName,
+                            ),
+                            const SizedBox(height: 16),
+
+                            // 2. SVIP1 – SVIP8 Shield Selector Row
+                            _buildLevelShieldSelector(),
+                            const SizedBox(height: 18),
+
+                            // 3. Exclusive Privileges Header
+                            Row(
+                              children: [
+                                Expanded(child: Container(height: 1, color: const Color(0xFFFFCA28).withValues(alpha: 0.35))),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  child: Text(
+                                    '👑 ${sel?['name'] ?? 'SVIP'} PRIVILEGES',
+                                    style: const TextStyle(color: Color(0xFFFFD54F), fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.8),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Text('${pkg['name']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                                ),
+                                Expanded(child: Container(height: 1, color: const Color(0xFFFFCA28).withValues(alpha: 0.35))),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Category filter chips
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _buildCatChip('All', 'all'),
+                                  _buildCatChip('Honor Identity', 'honor_identity'),
+                                  _buildCatChip('Functional', 'functional'),
+                                  _buildCatChip('Management', 'management'),
+                                  _buildCatChip('VIP Service', 'exclusive_service'),
                                 ],
                               ),
-                              Text('+${pkg['svip_points']} pts', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w700, fontSize: 13)),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: benefits
-                                .map((b) => Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: 0.08),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text('✦ $b', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                                    ))
-                                .toList(),
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                '💎 ${pkg['price']} / ${pkg['duration_days']} days',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
+                            ),
+                            const SizedBox(height: 12),
+
+                            // 4. 2-Column Exclusive Privileges Grid
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: filteredPrivs.length,
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 10,
+                                crossAxisSpacing: 10,
+                                childAspectRatio: 1.95,
                               ),
-                              ElevatedButton(
-                                onPressed: _purchasing ? null : () => _buyPackage(pkg),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isCurrent ? const Color(0xFF10B981) : const Color(0xFFFFD700),
-                                  foregroundColor: Colors.black,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                ),
-                                child: Text(
-                                  isCurrent ? 'Renew' : (isActive ? 'Upgrade' : 'Activate'),
-                                  style: const TextStyle(fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              itemBuilder: (_, i) => _buildPrivilegeCard(filteredPrivs[i]),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // 5. Membership Details Card
+                            _buildMembershipDetailsCard(isActive, daysRemaining, curLvlNum),
+                          ],
+                        ),
                       ),
-                    );
-                  }),
+              ),
+
+              // 6. Bottom Glossy Gold Upgrade CTA Button
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 54,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(28),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF59E0B)],
+                      ),
+                      boxShadow: [
+                        BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.45), blurRadius: 14),
+                      ],
+                    ),
+                    child: ElevatedButton.icon(
+                      onPressed: _upgrading ? null : _handleUpgrade,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        foregroundColor: const Color(0xFF1F0F00),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                      ),
+                      icon: _upgrading
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                          : const Text('👑', style: TextStyle(fontSize: 20)),
+                      label: Text(
+                        sel != null && sel['level_number'] == curLvlNum && isActive
+                            ? 'RENEW ${sel['name']}'
+                            : 'UPGRADE TO ${sel?['name'] ?? 'SVIP'}',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.6),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroCard({
+    required String levelName,
+    required String tierLabel,
+    required int curPts,
+    required int targetPts,
+    required int remPts,
+    required double ratio,
+    required String nextLvlName,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF3E1C78), Color(0xFF210E4B), Color(0xFF422006)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.8), width: 1.5),
+        boxShadow: [BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.35), blurRadius: 18)],
+      ),
+      child: Row(
+        children: [
+          // Glowing Gold Winged Shield
+          Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFF9A3412)],
+              ),
+              border: Border.all(color: Colors.white70, width: 2),
+              boxShadow: [BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.55), blurRadius: 16)],
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text('👑', style: TextStyle(fontSize: 22)),
+                Text(
+                  levelName,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20, shadows: [Shadow(color: Colors.black54, blurRadius: 4)]),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(levelName, style: const TextStyle(color: Color(0xFFFFE066), fontSize: 26, fontWeight: FontWeight.w900)),
+                    const SizedBox(width: 6),
+                    const Text('👑', style: TextStyle(fontSize: 20)),
+                  ],
+                ),
+                Container(
+                  margin: const EdgeInsets.only(top: 2, bottom: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6D28D9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(tierLabel, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Monthly Progress', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                    Text('$curPts / $targetPts Pts', style: const TextStyle(color: Color(0xFFFFE066), fontSize: 12, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 8,
+                    backgroundColor: Colors.white12,
+                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFCA28)),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  remPts > 0 ? '💎 $remPts points to $nextLvlName' : '🏆 Max monthly target reached!',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLevelShieldSelector() {
+    final tierLevels = _levels.where((l) => (int.tryParse('${l['level_number'] ?? 0}') ?? 0) > 0).toList();
+    return SizedBox(
+      height: 78,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: tierLevels.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (_, idx) {
+          final lvl = tierLevels[idx];
+          final num = int.tryParse('${lvl['level_number'] ?? 1}') ?? 1;
+          final active = num == _selectedLevelNumber;
+          final color = _parseColor(lvl['color_hex']?.toString(), const Color(0xFFFFCA28));
+
+          return GestureDetector(
+            onTap: () => setState(() => _selectedLevelNumber = num),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 66,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: active ? const Color(0xFF311466) : const Color(0xFF170B38),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: active ? const Color(0xFFFFD54F) : Colors.white12,
+                  width: active ? 2 : 1,
+                ),
+                boxShadow: active
+                    ? [BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.45), blurRadius: 10)]
+                    : null,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.6)]),
+                      border: Border.all(color: Colors.white60, width: 1.2),
+                    ),
+                    child: Icon(num >= 6 ? Icons.workspace_premium_rounded : Icons.star_rounded, color: Colors.white, size: 19),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'SVIP$num',
+                    style: TextStyle(
+                      color: active ? const Color(0xFFFFE066) : Colors.white70,
+                      fontSize: 11,
+                      fontWeight: active ? FontWeight.w900 : FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCatChip(String label, String key) {
+    final active = _selectedCategory == key;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedCategory = key),
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFFFFCA28) : Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? Colors.black : Colors.white70,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrivilegeCard(Map priv) {
+    final enabled = priv['is_enabled'] == true;
+    final name = priv['name']?.toString() ?? 'Privilege';
+    final value = priv['privilege_value']?.toString();
+    final subtitle = (value != null && value.isNotEmpty && value != 'Unlocked')
+        ? value
+        : (priv['subtitle']?.toString() ?? '');
+    final iconKey = priv['icon']?.toString();
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: enabled ? const Color(0xFF211048) : const Color(0xFF140A2C),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: enabled ? const Color(0xFF7C3AED).withValues(alpha: 0.55) : Colors.white10,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _privilegeIconColor(iconKey).withValues(alpha: enabled ? 0.2 : 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  _privilegeIcon(iconKey),
+                  color: enabled ? _privilegeIconColor(iconKey) : Colors.white30,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 10),
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: enabled ? Colors.white : Colors.white54,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: enabled ? Colors.white60 : Colors.white38, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Top-right UNLOCKED / LOCKED pill
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: enabled ? const Color(0xFF16A34A) : Colors.white12,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                enabled ? '✓ UNLOCKED' : '🔒 LOCKED',
+                style: TextStyle(
+                  color: enabled ? Colors.white : Colors.white54,
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMembershipDetailsCard(bool isActive, int daysRemaining, int curLvlNum) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF2B1359), Color(0xFF1A0A3C)]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          const Text('👑', style: TextStyle(fontSize: 36)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('MEMBERSHIP DETAILS', style: TextStyle(color: Color(0xFFFFD54F), fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 0.6)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isActive ? const Color(0xFF16A34A) : Colors.white12,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(isActive ? '✓ Active' : 'Free Tier', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      isActive ? '📅 Renews: $daysRemaining days' : '📅 Upgrade to activate 30 days',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  isActive
+                      ? 'Enjoy all SVIP$curLvlNum benefits until renewal.'
+                      : 'Earn 1 Point per 1,000 Diamonds or upgrade directly.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
