@@ -142,6 +142,21 @@ class PlatformEngagementApiService {
     return {'status': false, 'message': 'Upload failed'};
   }
 
+  static Future<bool> updateSocialPost(int postId, String caption) async {
+    try {
+      final res = await http
+          .put(
+            Uri.parse(ApiConstants.socialPostById(postId)),
+            headers: await _headers(),
+            body: jsonEncode({'caption': caption}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> deleteSocialPost(int postId) async {
     try {
       final res = await http
@@ -153,10 +168,14 @@ class PlatformEngagementApiService {
     }
   }
 
-  static Future<Map<String, dynamic>?> toggleLike(int postId) async {
+  static Future<Map<String, dynamic>?> toggleLike(int postId, {String reactionType = 'like', bool forceSet = false}) async {
     try {
       final res = await http
-          .post(Uri.parse(ApiConstants.socialPostLike(postId)), headers: await _headers())
+          .post(
+            Uri.parse(ApiConstants.socialPostLike(postId)),
+            headers: await _headers(),
+            body: jsonEncode({'reaction_type': reactionType, if (forceSet) 'force_set': true}),
+          )
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         return Map<String, dynamic>.from(jsonDecode(res.body));

@@ -77,6 +77,14 @@ class CachedImageLoader extends StatelessWidget {
       url = '${url.substring(0, url.length - 4)}.svg';
     }
 
+    // On Chrome Web local mode, also rewrite chinchins.live/uploads|storage paths to local CORS-safe proxy
+    if (kIsWeb && ApiConstants.isLocalMode && url.startsWith('https://chinchins.live/')) {
+      final rel = url.substring('https://chinchins.live/'.length);
+      if (rel.startsWith('uploads/') || rel.startsWith('storage/') || rel.startsWith('assets/')) {
+        url = '$baseHost/api/game-media/$rel';
+      }
+    }
+
     // On Chrome Web, route local static media through CORS-safe /api/game-media/ proxy
     if (kIsWeb && url.startsWith('$baseHost/') && !url.startsWith('$baseHost/api/')) {
       final rel = url.substring('$baseHost/'.length);
