@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,10 +35,14 @@ class _DepositScreenState extends State<DepositScreen> {
   final TextEditingController _userNoteController = TextEditingController();
 
   File? _screenshotFile;
+  int _initialCoins = 0;
+  Timer? _approvalPollTimer;
+  bool _approvalHandled = false;
 
   @override
   void initState() {
     super.initState();
+    _initialCoins = WalletApiService.getCachedCoins();
     final cached = WalletApiService.getCachedPaymentMethodsSync();
     _paymentMethods = cached.isNotEmpty ? cached : List<Map<String, dynamic>>.from(LocalVault.paymentMethods);
     if (_paymentMethods.isNotEmpty) {
@@ -50,14 +55,54 @@ class _DepositScreenState extends State<DepositScreen> {
     }
     _isLoadingMethods = _paymentMethods.isEmpty;
     _fetchPaymentMethods();
+    _startApprovalWatcher();
   }
 
   @override
   void dispose() {
+    _approvalPollTimer?.cancel();
     _senderNumberController.dispose();
     _trxIdController.dispose();
     _userNoteController.dispose();
     super.dispose();
+  }
+
+  /// Watches for Admin deposit approval (every 3s). The moment new Gems are credited,
+  /// closes Deposit + PaymentOptions screens and auto-resumes the pending Call!
+  void _startApprovalWatcher() {
+    if (widget.onDepositSuccess == null) return;
+    _approvalPollTimer?.cancel();
+    _approvalPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (!mounted || _approvalHandled) return;
+      try {
+        final balanceData = await WalletApiService.getWalletBalance();
+        final latestCoins = int.tryParse('${balanceData?['coins'] ?? balanceData?['balance'] ?? WalletApiService.getCachedCoins()}') ??
+            WalletApiService.getCachedCoins();
+        if (latestCoins > _initialCoins && !_approvalHandled && mounted) {
+          _approvalHandled = true;
+          _approvalPollTimer?.cancel();
+          final added = latestCoins - _initialCoins;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ +$added Gems Approved! Connecting call...'),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+          // Dismiss any open dialog/bottom sheet (e.g. Deposit History), then DepositScreen + PaymentOptionsScreen
+          final nav = Navigator.of(context);
+          if (ModalRoute.of(context)?.isCurrent == false && nav.canPop()) {
+            nav.pop();
+          }
+          if (nav.canPop()) nav.pop();
+          if (nav.canPop()) nav.pop();
+          // Trigger auto-call callback on the caller screen with fresh balance
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            widget.onDepositSuccess?.call();
+          });
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> _fetchPaymentMethods() async {
@@ -213,8 +258,9 @@ class _DepositScreenState extends State<DepositScreen> {
     setState(() => _isSubmitting = false);
 
     if (result['success'] == true) {
-      widget.onDepositSuccess?.call();
-      _showSuccessDialog(result['message'] ?? 'Deposit request submitted successfully!');
+      // Do NOT trigger call yet while deposit is Pending — watcher auto-triggers call the moment Admin approves!
+      _startApprovalWatcher();
+      _showSuccessDialog(result['message'] ?? 'Deposit request submitted! Once Admin approves, your call will start automatically.');
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

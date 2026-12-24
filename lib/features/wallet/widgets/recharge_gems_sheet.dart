@@ -290,8 +290,8 @@ class _RechargeGemsSheetState extends State<RechargeGemsSheet> {
       MaterialPageRoute(
         builder: (context) => PaymentOptionsScreen(
           selectedPackage: selectedPkg,
-          onRechargeSuccess: () {
-            _fetchUserGems();
+          onRechargeSuccess: () async {
+            await WalletApiService.getWalletBalance();
             widget.onRechargeSuccess?.call();
           },
         ),
