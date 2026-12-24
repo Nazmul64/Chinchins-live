@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../services/game_session_api_service.dart';
+import '../widgets/web_game_iframe_stub.dart'
+    if (dart.library.html) '../widgets/web_game_iframe_web.dart';
 
 /// Native Embedded WebView Player for all 32 Chinchins Live HTML/CSS/JS Games.
 /// Never redirects to Chrome or an external browser.
@@ -42,13 +43,13 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
   bool _hasError = false;
   String _errorMessage = '';
   bool _expanded = false;
+  int _webReloadNonce = 0;
 
   @override
   void initState() {
     super.initState();
     if (kIsWeb) {
-      // On Chrome Web preview, webview_flutter is mobile-only — open game cleanly in-browser
-      WidgetsBinding.instance.addPostFrameCallback((_) => _launchForWebPreview());
+      // On Chrome Web, rendered inline inside the Flutter screen via HtmlElementView iframe (never leaves app)
       return;
     }
 
@@ -93,13 +94,6 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
       ..loadRequest(Uri.parse(widget.gameUrl));
   }
 
-  Future<void> _launchForWebPreview() async {
-    final uri = Uri.tryParse(widget.gameUrl);
-    if (uri != null) {
-      await launchUrl(uri, webOnlyWindowName: '_blank');
-    }
-  }
-
   Future<void> _handleJsMessage(String raw) async {
     try {
       final decoded = jsonDecode(raw);
@@ -133,41 +127,15 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
   }
 
   Widget _buildWebViewBody() {
-    if (kIsWeb || _controller == null) {
+    if (kIsWeb) {
       return Container(
+        key: ValueKey('web_game_${widget.gameUrl}_$_webReloadNonce'),
         color: const Color(0xFF0B0914),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.sports_esports_rounded, color: Color(0xFFE91E63), size: 54),
-            const SizedBox(height: 14),
-            Text(
-              widget.gameName,
-              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Android/iOS-এ এটি সরাসরি Embedded WebView-তে চলে।\nChrome Web প্রিভিউতে গেমটি খেলতে নিচের বাটনে চাপুন:',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 18),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFE91E63),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              ),
-              onPressed: _launchForWebPreview,
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('Play Game Now', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+        child: buildWebGameIframe(widget.gameUrl),
       );
+    }
+    if (_controller == null) {
+      return const Center(child: CircularProgressIndicator(color: Color(0xFFE91E63)));
     }
 
     return Stack(
@@ -323,7 +291,13 @@ class _EmbeddedGameWebViewScreenState extends State<EmbeddedGameWebViewScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 20),
-            onPressed: () => kIsWeb ? _launchForWebPreview() : _controller?.reload(),
+            onPressed: () {
+              if (kIsWeb) {
+                setState(() => _webReloadNonce++);
+              } else {
+                _controller?.reload();
+              }
+            },
           ),
         ],
       ),
