@@ -2176,7 +2176,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     Navigator.of(context).pop();
   }
 
-  void _endLiveSession() {
+  Future<void> _endLiveSession() async {
     // ✅ Capture all state BEFORE clearing (critical for correctness)
     final session = _activeSession;
     final liveId = _activeLiveId ?? widget.liveId;
@@ -2194,8 +2194,30 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     if (channelName.isNotEmpty) {
       HiveCacheService.removeLiveStream(channelName);
     }
+    HiveCacheService.removeLiveStream(widget.host.id);
 
-    // ⚡ 2. Fire-and-forget background cleanup — NEVER blocks UI
+    // ⚡ 2. Notify backend FIRST (awaited with short timeout) so Live tab NEVER sees ended stream
+    if (widget.isHost && liveId != null) {
+      try {
+        await LiveStreamingApiService.endLiveStream(liveStreamId: liveId).timeout(const Duration(seconds: 4));
+      } catch (_) {}
+      try {
+        final token = await AuthApiService.getToken();
+        if (token != null) {
+          final headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          };
+          await Future.any([
+            http.post(Uri.parse('${ApiConstants.baseUrl}/live/stream/$liveId/end'), headers: headers).timeout(const Duration(seconds: 3)),
+            http.post(Uri.parse('${ApiConstants.baseUrl}/live/$liveId/end'), headers: headers).timeout(const Duration(seconds: 3)),
+          ]).catchError((_) => http.Response('', 200));
+        }
+      } catch (_) {}
+    }
+
+    // ⚡ 3. Disconnect RTC engines & signaling in background
     unawaited(Future.microtask(() async {
       try {
         liveKitRoomRef?.disconnect();
@@ -2217,25 +2239,6 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           await session.rtcEngine!.release();
         }
       } catch (_) {}
-
-      if (widget.isHost && liveId != null) {
-        // ✅ Fire all live end endpoints
-        unawaited(LiveStreamingApiService.endLiveStream(liveStreamId: liveId));
-        try {
-          final token = await AuthApiService.getToken();
-          if (token != null) {
-            final headers = {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $token',
-            };
-            unawaited(http.post(Uri.parse('https://chinchins.live/api/live/stream/$liveId/end'), headers: headers).timeout(const Duration(seconds: 10)));
-            unawaited(http.post(Uri.parse('${ApiConstants.baseUrl}/live/stream/$liveId/end'), headers: headers).timeout(const Duration(seconds: 10)));
-            unawaited(http.post(Uri.parse('${ApiConstants.baseUrl}/live/$liveId/end'), headers: headers).timeout(const Duration(seconds: 10)));
-            unawaited(http.post(Uri.parse('${ApiConstants.baseUrl}/v1/stream/end'), headers: headers, body: jsonEncode({'stream_id': liveId, 'channel_name': channelName})).timeout(const Duration(seconds: 10)));
-          }
-        } catch (_) {}
-      }
 
       if (liveId != null) {
         try { SignalingService().leaveLiveRoom(liveId); } catch (_) {}
@@ -2280,12 +2283,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
       if (shouldEnd != true) return;
     }
 
-    // ⚡ INSTANT EXIT: Pop immediately (0ms), all cleanup fires in background
+    // ✅ End session on backend BEFORE popping so Live tab immediately reflects ended state
     PiPCallOverlay.hideMiniWindow();
-    if (mounted) Navigator.of(context).pop();
-
-    // ⚡ Background: disconnect engines + notify server
-    _endLiveSession();
+    final endedId = _activeLiveId ?? widget.liveId;
+    final endedChannel = _activeChannelName;
+    await _endLiveSession();
+    if (mounted) {
+      Navigator.of(context).pop({
+        'ended': true,
+        'live_id': endedId,
+        'channel_name': endedChannel,
+        'host_id': widget.host.id,
+      });
+    }
   }
 
   void _sendQuickRoseGift() async {

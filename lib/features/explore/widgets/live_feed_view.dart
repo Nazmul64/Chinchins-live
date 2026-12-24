@@ -177,8 +177,26 @@ class _LiveFeedViewState extends State<LiveFeedView>
           isHost: true,
         ),
       ),
-    ).then((_) {
-      if (mounted) _loadActiveStreams();
+    ).then((result) {
+      if (!mounted) return;
+      // Immediately remove ended stream card locally before refreshing from API
+      if (result is Map && result['ended'] == true) {
+        final endedId = result['live_id']?.toString();
+        final endedCh = result['channel_name']?.toString();
+        final endedHost = result['host_id']?.toString() ?? myId;
+        setState(() {
+          _activeStreams.removeWhere((s) {
+            final sId = (s['id'] ?? s['live_stream_id'] ?? s['room_id'])?.toString();
+            final sCh = (s['channel_name'] ?? s['room_name'])?.toString();
+            final sHost = (s['host'] is Map ? s['host']['id'] : s['host_id'])?.toString();
+            return (endedId != null && sId == endedId) ||
+                (endedCh != null && endedCh.isNotEmpty && sCh == endedCh) ||
+                sHost == endedHost;
+          });
+        });
+        HiveCacheService.saveLiveStreams(_activeStreams);
+      }
+      _loadActiveStreams();
     }));
   }
 
@@ -325,7 +343,6 @@ class _LiveFeedViewState extends State<LiveFeedView>
 
     return GestureDetector(
       onTap: () {
-        // ⚡ INSTANT: 0ms navigate — LiveKit connection starts in background inside screen
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -336,7 +353,9 @@ class _LiveFeedViewState extends State<LiveFeedView>
               title: title,
             ),
           ),
-        );
+        ).then((_) {
+          if (mounted) _loadActiveStreams();
+        });
       },
       child: Container(
         decoration: BoxDecoration(
