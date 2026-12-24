@@ -203,7 +203,7 @@ class GiftsApiService {
 
           // Parse categories list if available
           List<Map<String, dynamic>> categoriesList = [];
-          if (data['categories_list'] is List) {
+          if (data is Map && data['categories_list'] is List) {
             categoriesList = List<Map<String, dynamic>>.from(data['categories_list']);
           } else {
             categoriesList = getPredefinedGiftCategories();
@@ -211,7 +211,7 @@ class GiftsApiService {
 
           // Parse gifts list
           List? giftsJson;
-          if (data['gifts'] is List) {
+          if (data is Map && data['gifts'] is List) {
             giftsJson = data['gifts'] as List;
           } else if (data is List) {
             giftsJson = data;
@@ -229,7 +229,7 @@ class GiftsApiService {
 
           // Parse dynamic multipliers from API: [1, 10, 66, 99, 520, 1314]
           List<int> multipliers = [1, 10, 66, 99, 520, 1314];
-          if (data['multipliers'] is List) {
+          if (data is Map && data['multipliers'] is List) {
             final parsedM = (data['multipliers'] as List)
                 .map((m) => m is int ? m : int.tryParse('$m') ?? 0)
                 .where((m) => m > 0)
@@ -240,7 +240,7 @@ class GiftsApiService {
           }
 
           int defaultMultiplier = 1;
-          if (data['default_multiplier'] != null) {
+          if (data is Map && data['default_multiplier'] != null) {
             defaultMultiplier = data['default_multiplier'] is int
                 ? data['default_multiplier']
                 : int.tryParse('${data['default_multiplier']}') ?? 1;

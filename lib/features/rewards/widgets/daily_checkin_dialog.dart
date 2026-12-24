@@ -571,17 +571,18 @@ class _DailyCheckInDialogState extends State<DailyCheckInDialog>
 
   /// Reward Icon helper (loads SVG/network image from backend, with emoji fallback)
   Widget _buildRewardIcon(String iconUrl, int dayNum, bool isClaimed) {
-    if (iconUrl.isNotEmpty && iconUrl.startsWith('http')) {
-      if (iconUrl.endsWith('.svg')) {
+    if (iconUrl.isNotEmpty) {
+      final cleanUrl = CachedImageLoader.normalize(iconUrl);
+      if (cleanUrl.toLowerCase().endsWith('.svg') || cleanUrl.toLowerCase().contains('.svg?')) {
         return SvgPicture.network(
-          iconUrl,
+          cleanUrl,
           width: 32,
           height: 32,
           placeholderBuilder: (_) => _fallbackEmoji(dayNum),
         );
       }
       return CachedImageLoader(
-        imageUrl: iconUrl,
+        imageUrl: cleanUrl,
         width: 34,
         height: 34,
         fit: BoxFit.contain,

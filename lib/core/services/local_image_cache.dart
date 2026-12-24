@@ -51,6 +51,7 @@ class LocalImageCache {
   }
 
   static String? get localAvatar {
+    if (kIsWeb) return null;
     if (_memAvatar != null && File(_memAvatar!).existsSync()) {
       return _memAvatar;
     }
@@ -58,6 +59,7 @@ class LocalImageCache {
   }
 
   static String? get localCover {
+    if (kIsWeb) return null;
     if (_memCover != null && File(_memCover!).existsSync()) {
       return _memCover;
     }
@@ -65,6 +67,7 @@ class LocalImageCache {
   }
 
   static List<String> get localGallery {
+    if (kIsWeb) return const [];
     return _memGallery.where((p) => File(p).existsSync()).toList();
   }
 

@@ -53,26 +53,19 @@ class CachedImageLoader extends StatelessWidget {
       url = url.replaceFirst('http://', 'https://');
     }
 
-    // Replace placeholder domains or local hostnames
-    if (url.contains('your-domain.com')) {
-      url = url.replaceAll('https://your-domain.com', baseHost).replaceAll('http://your-domain.com', baseHost);
-    }
-    if (url.contains('localhost')) {
-      url = url.replaceAll('http://localhost:8000', baseHost).replaceAll('https://localhost:8000', baseHost).replaceAll('http://localhost', baseHost);
-    }
-    if (url.contains('127.0.0.1')) {
-      url = url.replaceAll('http://127.0.0.1:8000', baseHost).replaceAll('https://127.0.0.1:8000', baseHost).replaceAll('http://127.0.0.1', baseHost);
-    }
-    if (url.contains('10.0.2.2')) {
-      url = url.replaceAll('http://10.0.2.2:8000', baseHost).replaceAll('https://10.0.2.2:8000', baseHost).replaceAll('http://10.0.2.2', baseHost);
-    }
+    // Replace placeholder domains or local hostnames cleanly in a single pass
+    // (prevents duplicating :8000 -> :8000:8000 when baseHost already has a port)
+    url = url.replaceAll(
+      RegExp(r'https?://(your-domain\.com|localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)*'),
+      baseHost,
+    );
 
     // If it's a relative path from Laravel (e.g. "storage/avatars/host.jpg", "profiles/...", "uploads/...")
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       if (url.startsWith('/')) {
         url = url.substring(1);
       }
-      if (url.startsWith('uploads/') || url.startsWith('storage/') || url.startsWith('profiles/') || url.startsWith('avatars/')) {
+      if (url.startsWith('uploads/') || url.startsWith('storage/') || url.startsWith('profiles/') || url.startsWith('avatars/') || url.startsWith('assets/')) {
         url = '$baseHost/$url';
       } else {
         url = '$baseHost/storage/$url';
