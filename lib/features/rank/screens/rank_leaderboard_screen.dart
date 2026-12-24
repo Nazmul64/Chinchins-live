@@ -577,6 +577,7 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
     final flag = item['country_flag']?.toString() ?? '🇧🇩';
     final svipLevel = int.tryParse('${item['svip_level'] ?? 0}') ?? 0;
     final scoreFormatted = item['consume_formatted']?.toString() ?? '${item['score'] ?? 0}';
+    final rankMedalUrl = item['rank_medal_url']?.toString() ?? item['badge_icon_url']?.toString();
 
     List<Color> bgGradient;
     Color borderColor;
@@ -617,7 +618,7 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
       ),
       child: Row(
         children: [
-          _buildShieldBadge(rank),
+          _buildShieldBadge(rank, rankMedalUrl),
           const SizedBox(width: 10),
           // Circular Avatar with crisp white border
           Container(
@@ -710,8 +711,25 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
     );
   }
 
-  /// Gold / Silver / Bronze crowned shield medals matching Screenshot 1
-  Widget _buildShieldBadge(int rank) {
+  /// Dynamic Rank Medal Image from Admin Panel (Ranks 1-25+), with fallback shield
+  Widget _buildShieldBadge(int rank, [String? medalUrl]) {
+    if (medalUrl != null && medalUrl.trim().isNotEmpty) {
+      return SizedBox(
+        width: 56,
+        height: 56,
+        child: CachedImageLoader(
+          imageUrl: medalUrl.trim(),
+          width: 56,
+          height: 56,
+          fit: BoxFit.contain,
+          placeholder: _buildFallbackShield(rank),
+        ),
+      );
+    }
+    return _buildFallbackShield(rank);
+  }
+
+  Widget _buildFallbackShield(int rank) {
     if (rank > 3) {
       return SizedBox(
         width: 52,
