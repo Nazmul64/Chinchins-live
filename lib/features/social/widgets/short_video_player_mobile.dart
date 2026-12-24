@@ -1,0 +1,52 @@
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+/// Mobile (Android/iOS) inline HTML5 video player using already-bundled webview_flutter.
+Widget buildShortVideoPlayer(String videoUrl) {
+  return _MobileShortVideoPlayer(videoUrl: videoUrl);
+}
+
+class _MobileShortVideoPlayer extends StatefulWidget {
+  final String videoUrl;
+  const _MobileShortVideoPlayer({required this.videoUrl});
+
+  @override
+  State<_MobileShortVideoPlayer> createState() => _MobileShortVideoPlayerState();
+}
+
+class _MobileShortVideoPlayerState extends State<_MobileShortVideoPlayer> {
+  late final WebViewController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final safeUrl = widget.videoUrl.replaceAll('"', '&quot;');
+    final html = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+</style>
+</head>
+<body>
+  <video src="$safeUrl" autoplay loop playsinline webkit-playsinline controls></video>
+</body>
+</html>
+''';
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..loadHtmlString(html);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.black,
+      child: WebViewWidget(controller: _controller),
+    );
+  }
+}

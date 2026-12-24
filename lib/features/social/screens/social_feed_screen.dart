@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../widgets/short_video_player_mobile.dart'
+    if (dart.library.html) '../widgets/short_video_player_web.dart';
 
 class _FbReaction {
   final String key;
@@ -764,7 +766,8 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
           final short = _shorts[idx];
           final postId = int.tryParse('${short['id']}') ?? 0;
           final user = short['user'] is Map ? short['user'] as Map : {};
-          final thumbUrl = short['thumbnail_url']?.toString() ?? short['media_url']?.toString() ?? '';
+          final rawVideoUrl = short['media_url']?.toString() ?? short['thumbnail_url']?.toString() ?? '';
+          final videoUrl = CachedImageLoader.normalize(rawVideoUrl);
           final myReactionKey = short['my_reaction']?.toString();
           final activeReaction = myReactionKey != null ? _reactionForKey(myReactionKey) : null;
           final isOwner = short['is_owner'] == true;
@@ -774,16 +777,18 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
             children: [
               Container(
                 color: Colors.black,
-                child: thumbUrl.isNotEmpty
-                    ? CachedImageLoader(imageUrl: thumbUrl, fit: BoxFit.cover)
+                child: videoUrl.isNotEmpty
+                    ? buildShortVideoPlayer(videoUrl)
                     : const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white30, size: 78)),
               ),
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.78)],
+              IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.transparent, Colors.black.withValues(alpha: 0.72)],
+                    ),
                   ),
                 ),
               ),
@@ -837,14 +842,21 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                       onTap: () => _handleShare(short),
                     ),
                     const SizedBox(height: 16),
-                    if (isOwner)
+                    if (isOwner) ...[
+                      _tiktokAction(
+                        icon: Icons.edit_rounded,
+                        color: Colors.amberAccent,
+                        label: 'Edit',
+                        onTap: () => _editOwnPost(short),
+                      ),
+                      const SizedBox(height: 14),
                       _tiktokAction(
                         icon: Icons.delete_outline_rounded,
                         color: Colors.redAccent,
                         label: 'Delete',
                         onTap: () => _deleteOwnPost(short),
-                      )
-                    else
+                      ),
+                    ] else
                       _tiktokAction(
                         icon: Icons.flag_outlined,
                         color: Colors.white70,
