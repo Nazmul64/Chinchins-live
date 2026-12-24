@@ -658,10 +658,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         }
       }
 
-      // If LiveKit token is not in start/join payload, generate from POST /api/live/get-token
-      if (liveKitToken.isEmpty) {
-        final queryRoom = _activeChannelName.isNotEmpty 
-            ? _activeChannelName 
+      // Fetch RTC token from POST /api/live/get-token (Agora is default when enabled)
+      bool useAgoraEngine = StreamingService.cachedIsAgora || agoraToken.isNotEmpty;
+      if (agoraToken.isEmpty && liveKitToken.isEmpty) {
+        final queryRoom = _activeChannelName.isNotEmpty
+            ? _activeChannelName
             : (widget.channelName ?? widget.host.id.toString());
 
         final tokenRes = await LiveStreamingApiService.generateLiveKitToken(
@@ -669,8 +670,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           role: widget.isHost ? 'host' : 'viewer',
         );
         if (tokenRes != null) {
-          liveKitToken = tokenRes['livekit_token']?.toString() ?? tokenRes['token']?.toString() ?? '';
-          liveKitUrl = tokenRes['livekit_url']?.toString() ?? liveKitUrl;
+          final bool respIsAgora = tokenRes['is_agora'] == true ||
+              tokenRes['driver']?.toString().toLowerCase() == 'agora' ||
+              (tokenRes['agora_token']?.toString().isNotEmpty ?? false);
+
+          if (respIsAgora) {
+            useAgoraEngine = true;
+            agoraToken = tokenRes['agora_token']?.toString() ?? tokenRes['token']?.toString() ?? '';
+            agoraAppId = tokenRes['agora_app_id']?.toString() ?? tokenRes['app_id']?.toString() ?? agoraAppId;
+            _myUid = tokenRes['agora_uid'] is int
+                ? tokenRes['agora_uid']
+                : (int.tryParse(tokenRes['agora_uid']?.toString() ?? tokenRes['uid']?.toString() ?? '') ?? _myUid);
+          } else {
+            useAgoraEngine = false;
+            liveKitToken = tokenRes['livekit_token']?.toString() ?? tokenRes['token']?.toString() ?? '';
+            liveKitUrl = tokenRes['livekit_url']?.toString() ?? liveKitUrl;
+          }
+
           if (tokenRes['channel_name'] != null && tokenRes['channel_name'].toString().isNotEmpty) {
             _activeChannelName = tokenRes['channel_name'].toString();
           } else if (tokenRes['room_name'] != null && tokenRes['room_name'].toString().isNotEmpty) {
@@ -679,26 +695,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         }
       }
 
-      // 3. Connect LiveKit RTC Engine immediately
-      if (liveKitToken.isNotEmpty) {
+      // 3. Connect Agora RTC FIRST (default engine — VPS/LiveKit stays OFF)
+      if (useAgoraEngine) {
+        debugPrint('[LiveRoomScreen] Connecting Agora Cloud RTC for channel: $_activeChannelName (AppID: $agoraAppId)');
+        await _setupAgoraRTC(
+          appId: agoraAppId.isNotEmpty ? agoraAppId : StreamingService.cachedAgoraAppId,
+          token: agoraToken,
+          channelName: _activeChannelName,
+          uid: _myUid,
+          isBroadcaster: widget.isHost,
+        );
+      } else if (liveKitToken.isNotEmpty) {
         debugPrint('[LiveRoomScreen] Connecting LiveKit for room: $_activeChannelName');
         await _setupLiveKitRTC(
           token: liveKitToken,
           serverUrl: liveKitUrl,
           isHost: widget.isHost,
-        );
-      } else {
-        debugPrint('[LiveRoomScreen] Warning: LiveKit token is empty!');
-      }
-
-      // 4. Setup Agora RTC as fallback/dual engine if token available
-      if (agoraToken.isNotEmpty || !_isLiveKitConnected) {
-        await _setupAgoraRTC(
-          appId: agoraAppId,
-          token: agoraToken,
-          channelName: _activeChannelName,
-          uid: _myUid,
-          isBroadcaster: widget.isHost,
         );
       }
 

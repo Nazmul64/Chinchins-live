@@ -13,8 +13,8 @@ class StreamingService {
   /// Global lock to prevent overlapping or duplicate incoming calls during active session
   static bool isCallActive = false;
 
-  /// Cached admin-configured streaming engine from /api/call/config
-  static bool cachedIsAgora = false;
+  /// Cached admin-configured streaming engine from /api/call/config (Agora is #1 default)
+  static bool cachedIsAgora = true;
   static String cachedAgoraAppId = '055d57db64394a149625cd4efbb0ebfc';
 
   /// Sync active streaming driver & Agora App ID from backend config
@@ -93,9 +93,11 @@ class StreamingService {
       AppLogger.error('StreamingService.fetchSessionToken error', e, st);
     }
 
-    // Default to Hostinger VPS WebRTC engine
+    // Default to Agora Cloud Engine (no VPS required)
     return {
-      'driver': 'vps_webrtc',
+      'driver': 'agora',
+      'is_agora': true,
+      'agora_app_id': cachedAgoraAppId,
       'channel_name': channelName,
       'call_type': callType,
     };
@@ -166,7 +168,7 @@ class StreamingService {
         }
       }
     } catch (_) {}
-    return 'vps_webrtc';
+    return 'agora';
   }
 
   /// Instantly launch Call Screen in 0.00ms and connect in background
