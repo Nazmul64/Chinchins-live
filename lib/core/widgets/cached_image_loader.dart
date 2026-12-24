@@ -84,6 +84,12 @@ class CachedImageLoader extends StatelessWidget {
       url = '${url.substring(0, url.length - 4)}.svg';
     }
 
+    // On Chrome Web, route local static media through CORS-safe /api/game-media/ proxy
+    if (kIsWeb && url.startsWith('$baseHost/') && !url.startsWith('$baseHost/api/')) {
+      final rel = url.substring('$baseHost/'.length);
+      url = '$baseHost/api/game-media/$rel';
+    }
+
     return url;
   }
 

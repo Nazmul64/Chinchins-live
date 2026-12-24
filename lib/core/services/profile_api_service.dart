@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import '../constants/api_constants.dart';
 import '../models/model_profile.dart';
 import 'fast_api_client.dart';
@@ -573,7 +574,16 @@ class ProfileApiService {
       });
 
       for (final path in filePaths) {
-        if (File(path).existsSync()) {
+        if (kIsWeb) {
+          final bytes = await XFile(path).readAsBytes();
+          if (bytes.isNotEmpty) {
+            request.files.add(http.MultipartFile.fromBytes(
+              'photos[]',
+              bytes,
+              filename: 'photo_${DateTime.now().millisecondsSinceEpoch}.jpg',
+            ));
+          }
+        } else if (File(path).existsSync()) {
           request.files.add(await http.MultipartFile.fromPath('photos[]', path));
         }
       }
@@ -627,7 +637,18 @@ class ProfileApiService {
         request.headers['Authorization'] = 'Bearer $token';
       }
 
-      if (File(filePath).existsSync()) {
+      if (kIsWeb) {
+        final bytes = await XFile(filePath).readAsBytes();
+        if (bytes.isNotEmpty) {
+          request.files.add(http.MultipartFile.fromBytes(
+            'avatar',
+            bytes,
+            filename: 'avatar_${DateTime.now().millisecondsSinceEpoch}.jpg',
+          ));
+        } else {
+          return {'success': false, 'message': 'Selected avatar file is empty.'};
+        }
+      } else if (File(filePath).existsSync()) {
         request.files.add(await http.MultipartFile.fromPath('avatar', filePath));
       } else {
         return {'success': false, 'message': 'Selected file does not exist.'};
@@ -683,7 +704,18 @@ class ProfileApiService {
         if (token != null) 'Authorization': 'Bearer $token',
       });
 
-      if (File(filePath).existsSync()) {
+      if (kIsWeb) {
+        final bytes = await XFile(filePath).readAsBytes();
+        if (bytes.isNotEmpty) {
+          request.files.add(http.MultipartFile.fromBytes(
+            'cover_photo',
+            bytes,
+            filename: 'cover_${DateTime.now().millisecondsSinceEpoch}.jpg',
+          ));
+        } else {
+          return {'success': false, 'message': 'Selected cover file is empty.'};
+        }
+      } else if (File(filePath).existsSync()) {
         request.files.add(await http.MultipartFile.fromPath('cover_photo', filePath));
       } else {
         return {'success': false, 'message': 'Selected file does not exist.'};

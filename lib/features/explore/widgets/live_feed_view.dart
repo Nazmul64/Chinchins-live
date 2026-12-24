@@ -318,8 +318,10 @@ class _LiveFeedViewState extends State<LiveFeedView>
 
     final title = stream['title']?.toString() ?? '${hostModel.name}\'s Live Room';
     final coverUrl = stream['cover_image'] ?? stream['cover_image_url'] ?? hostModel.avatarUrl;
-    final flag = hostMap['flag'] ?? '🇵🇰';
-    final level = hostMap['level'] ?? 6;
+    final rawFlag = hostMap['flag']?.toString().trim() ?? '';
+    final flag = (rawFlag.isNotEmpty && rawFlag != '🇵🇰') ? rawFlag : hostModel.countryFlag;
+    final rawLevel = (hostMap['level'] ?? hostModel.level).toString().trim();
+    final levelLabel = rawLevel.toLowerCase().startsWith('lv') ? rawLevel : 'Lv.$rawLevel';
 
     return GestureDetector(
       onTap: () {
@@ -447,7 +449,7 @@ class _LiveFeedViewState extends State<LiveFeedView>
                               const Text('💖', style: TextStyle(fontSize: 8)),
                               const SizedBox(width: 2),
                               Text(
-                                'Lv$level',
+                                levelLabel,
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 9,
