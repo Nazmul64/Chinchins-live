@@ -19,6 +19,7 @@ import '../../call/services/streaming_service.dart';
 
 import '../../party/screens/party_rooms_screen.dart';
 import '../../rank/screens/rank_leaderboard_screen.dart';
+import '../../social/screens/social_feed_screen.dart';
 
 class HotExploreScreen extends StatefulWidget {
   final VoidCallback? onMenuTap;
@@ -413,6 +414,9 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             );
           },
         ),
+
+        // Tab 4: TikTok-style Shorts & Posts Feed (Like, Comment, Share, Upload)
+        const SocialFeedScreen(initialTab: 1, embedded: true),
       ],
     );
   }

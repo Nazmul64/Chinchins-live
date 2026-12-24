@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,7 +6,16 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 
 class SocialFeedScreen extends StatefulWidget {
-  const SocialFeedScreen({super.key});
+  final int initialTab; // 0 = Posts, 1 = Shorts (TikTok Reels)
+  final bool autoOpenCreate;
+  final bool embedded;
+
+  const SocialFeedScreen({
+    super.key,
+    this.initialTab = 0,
+    this.autoOpenCreate = false,
+    this.embedded = false,
+  });
 
   @override
   State<SocialFeedScreen> createState() => _SocialFeedScreenState();
@@ -23,8 +31,23 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    );
     _loadFeeds();
+    if (widget.autoOpenCreate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openCreateDialog(forceShort: widget.initialTab == 1);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadFeeds() async {
@@ -41,8 +64,8 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     });
   }
 
-  Future<void> _openCreateDialog() async {
-    final isShort = _tabController.index == 1;
+  Future<void> _openCreateDialog({bool? forceShort}) async {
+    final isShort = forceShort ?? (_tabController.index == 1);
     final picker = ImagePicker();
     final XFile? picked = isShort
         ? await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60))
@@ -54,22 +77,42 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1B1633),
-        title: Text(isShort ? 'Upload Short Video' : 'Create Image Post', style: const TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: captionCtrl,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Write a caption...',
-            hintStyle: TextStyle(color: Colors.white54),
-          ),
-          maxLines: 3,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          isShort ? '🎬 Upload Short Video' : '🖼️ Create Photo Post',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Selected: ${picked.name}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: captionCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Write a caption, #hashtags...',
+                hintStyle: const TextStyle(color: Colors.white54),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.06),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+              maxLines: 3,
+            ),
+          ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.neonPink, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Publish'),
+            child: const Text('Publish', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -79,15 +122,20 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     setState(() => _uploading = true);
     final result = await PlatformEngagementApiService.createSocialPost(
       type: isShort ? 'short' : 'post',
-      mediaFile: File(picked.path),
+      xFile: picked,
       caption: captionCtrl.text.trim(),
     );
     if (!mounted) return;
     setState(() => _uploading = false);
+    final ok = result['status'] == true || result['success'] == true;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result['message']?.toString() ?? 'Done')),
+      SnackBar(
+        content: Text(result['message']?.toString() ?? (ok ? 'Published!' : 'Upload failed')),
+        backgroundColor: ok ? const Color(0xFF10B981) : Colors.redAccent,
+      ),
     );
-    if (result['status'] == true) {
+    if (ok) {
+      _tabController.animateTo(isShort ? 1 : 0);
       _loadFeeds();
     }
   }
@@ -151,7 +199,8 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   }
 
   Future<void> _openCommentsSheet(Map<String, dynamic> post) async {
-    final postId = post['id'] as int;
+    final postId = int.tryParse('${post['id']}') ?? 0;
+    if (postId <= 0) return;
     final ctrl = TextEditingController();
     List<Map<String, dynamic>> comments = await PlatformEngagementApiService.getComments(postId);
     if (!mounted) return;
@@ -160,27 +209,49 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF15112A),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 16,
+            right: 16,
+            top: 14,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 14,
+          ),
           child: SizedBox(
-            height: 380,
+            height: 400,
             child: Column(
               children: [
-                const Text('Comments', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                Text('Comments (${comments.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
                 const Divider(color: Colors.white12),
                 Expanded(
                   child: comments.isEmpty
-                      ? const Center(child: Text('No comments yet', style: TextStyle(color: Colors.white54)))
+                      ? const Center(child: Text('No comments yet. Be the first!', style: TextStyle(color: Colors.white54)))
                       : ListView.builder(
                           itemCount: comments.length,
-                          itemBuilder: (_, i) {
-                            final c = comments[i];
+                          itemBuilder: (_, idx) {
+                            final c = comments[idx];
+                            final u = c['user'] is Map ? c['user'] as Map : {};
                             return ListTile(
-                              dense: true,
-                              title: Text(c['user']?['name']?.toString() ?? 'User', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                              subtitle: Text(c['comment']?.toString() ?? '', style: const TextStyle(color: Colors.white70)),
+                              contentPadding: EdgeInsets.zero,
+                              leading: CircleAvatar(
+                                backgroundColor: Colors.purple.shade900,
+                                child: Text((u['name']?.toString() ?? 'U').substring(0, 1).toUpperCase(), style: const TextStyle(color: Colors.white)),
+                              ),
+                              title: Text(u['name']?.toString() ?? 'User', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                              subtitle: Text(c['comment']?.toString() ?? '', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.flag_outlined, color: Colors.white38, size: 18),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _showReportReasonPicker(
+                                    reportType: 'comment',
+                                    targetId: int.tryParse('${c['id']}') ?? 0,
+                                    reportedUserId: int.tryParse('${u['id']}'),
+                                    preview: c['comment']?.toString(),
+                                  );
+                                },
+                              ),
                             );
                           },
                         ),
@@ -191,23 +262,31 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                       child: TextField(
                         controller: ctrl,
                         style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          hintText: 'Add a comment...',
-                          hintStyle: TextStyle(color: Colors.white54),
-                          border: InputBorder.none,
+                        decoration: InputDecoration(
+                          hintText: 'Write a comment...',
+                          hintStyle: const TextStyle(color: Colors.white54),
+                          filled: true,
+                          fillColor: Colors.white.withValues(alpha: 0.08),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.send_rounded, color: AppColors.neonPink),
                       onPressed: () async {
                         final text = ctrl.text.trim();
                         if (text.isEmpty) return;
                         ctrl.clear();
-                        await PlatformEngagementApiService.addComment(postId, text);
-                        final updated = await PlatformEngagementApiService.getComments(postId);
-                        setModalState(() => comments = updated);
-                        _loadFeeds();
+                        final ok = await PlatformEngagementApiService.addComment(postId, text);
+                        if (ok) {
+                          final refreshed = await PlatformEngagementApiService.getComments(postId);
+                          setSheetState(() => comments = refreshed);
+                          if (mounted) {
+                            setState(() => post['comments_count'] = refreshed.length);
+                          }
+                        }
                       },
                     ),
                   ],
@@ -220,157 +299,177 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     );
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
+  Future<void> _handleLike(Map<String, dynamic> post) async {
+    final postId = int.tryParse('${post['id']}') ?? 0;
+    if (postId <= 0) return;
+    final res = await PlatformEngagementApiService.toggleLike(postId);
+    if (res != null && mounted) {
+      setState(() {
+        post['is_liked'] = res['liked'] == true;
+        post['likes_count'] = res['likes_count'] ?? post['likes_count'];
+      });
+    }
+  }
+
+  Future<void> _handleShare(Map<String, dynamic> post) async {
+    final postId = int.tryParse('${post['id']}') ?? 0;
+    if (postId <= 0) return;
+    final shares = await PlatformEngagementApiService.sharePost(postId);
+    await Clipboard.setData(ClipboardData(text: 'https://chinchins.live/social/$postId'));
+    if (mounted) {
+      if (shares != null) setState(() => post['shares_count'] = shares);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied & share recorded!')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0E0B1E),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF15112A),
-        title: const Text('Social Feed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        iconTheme: const IconThemeData(color: Colors.white),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.neonPink,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white54,
-          tabs: const [
-            Tab(text: 'Posts'),
-            Tab(text: 'Shorts'),
-          ],
+    final body = Column(
+      children: [
+        // Top segmented bar: Photo Posts | Short Videos (Reels) + Upload Button
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+          color: const Color(0xFF0E0A1D),
+          child: Row(
+            children: [
+              Expanded(
+                child: TabBar(
+                  controller: _tabController,
+                  indicatorColor: AppColors.neonPink,
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.white54,
+                  dividerColor: Colors.transparent,
+                  tabs: [
+                    Tab(text: '🖼️ Posts (${_posts.length})'),
+                    Tab(text: '🎬 Shorts (${_shorts.length})'),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                onPressed: _uploading ? null : () => _openCreateDialog(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.neonPink,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                ),
+                icon: _uploading
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.add_circle_outline_rounded, size: 17),
+                label: const Text('Post', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+              ),
+            ],
+          ),
         ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(color: AppColors.neonPink))
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildPostsFeed(),
+                    _buildTikTokShortsFeed(),
+                  ],
+                ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return Container(color: const Color(0xFF0B0816), child: body);
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0816),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0E0A1D),
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: const Text('Posts & Short Videos', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.neonPink,
-        foregroundColor: Colors.white,
-        onPressed: _uploading ? null : _openCreateDialog,
-        icon: _uploading
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-            : const Icon(Icons.add_a_photo_rounded),
-        label: const Text('Post / Short'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.neonPink))
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildList(_posts, false),
-                _buildList(_shorts, true),
-              ],
-            ),
+      body: body,
     );
   }
 
-  Widget _buildList(List<Map<String, dynamic>> list, bool isShort) {
-    if (list.isEmpty) {
-      return Center(
-        child: Text(isShort ? 'No short videos yet' : 'No posts yet', style: const TextStyle(color: Colors.white54)),
-      );
+  Widget _buildPostsFeed() {
+    if (_posts.isEmpty) {
+      return _buildEmptyFeed(isShort: false);
     }
     return RefreshIndicator(
       onRefresh: _loadFeeds,
       child: ListView.builder(
-        padding: const EdgeInsets.all(14),
-        itemCount: list.length,
+        padding: const EdgeInsets.all(12),
+        itemCount: _posts.length,
         itemBuilder: (context, idx) {
-          final item = list[idx];
-          final user = item['user'] as Map? ?? {};
-          final liked = item['is_liked'] == true;
-          final isOwner = item['is_owner'] == true;
+          final post = _posts[idx];
+          final user = post['user'] is Map ? post['user'] as Map : {};
+          final mediaUrl = post['media_url']?.toString() ?? '';
+          final isLiked = post['is_liked'] == true;
           return Container(
             margin: const EdgeInsets.only(bottom: 14),
             decoration: BoxDecoration(
-              color: const Color(0xFF1B1633),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white12),
+              color: const Color(0xFF17112B),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white10),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: user['avatar_url'] != null ? NetworkImage(user['avatar_url'].toString()) : null,
-                    child: user['avatar_url'] == null ? const Icon(Icons.person) : null,
-                  ),
-                  title: Text(user['name']?.toString() ?? 'User', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: Text(item['code']?.toString() ?? '', style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                  trailing: isOwner
-                      ? IconButton(
-                          icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                          onPressed: () async {
-                            await PlatformEngagementApiService.deleteSocialPost(item['id'] as int);
-                            _loadFeeds();
-                          },
-                        )
-                      : IconButton(
-                          icon: const Icon(Icons.flag_outlined, color: Colors.white54),
-                          onPressed: () => _showReportReasonPicker(
-                            reportType: isShort ? 'short' : 'post',
-                            targetId: item['id'] as int,
-                            reportedUserId: user['id'] as int?,
-                            preview: item['caption']?.toString() ?? item['code']?.toString(),
-                          ),
-                        ),
-                ),
-                if ((item['thumbnail_url'] ?? item['media_url']) != null)
-                  ClipRRect(
-                    child: AspectRatio(
-                      aspectRatio: isShort ? 9 / 12 : 4 / 3,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          CachedImageLoader(imageUrl: (item['thumbnail_url'] ?? item['media_url']).toString(), fit: BoxFit.cover),
-                          if (isShort)
-                            const Center(
-                              child: CircleAvatar(
-                                radius: 26,
-                                backgroundColor: Colors.black54,
-                                child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
-                              ),
-                            ),
-                        ],
-                      ),
+                  leading: ClipOval(
+                    child: CachedImageLoader(
+                      imageUrl: user['avatar_url']?.toString() ?? '',
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
                     ),
                   ),
-                if ((item['caption'] ?? '').toString().isNotEmpty)
+                  title: Text(user['name']?.toString() ?? 'User', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  subtitle: Text('${user['country_flag'] ?? '🇧🇩'} ${user['country'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.flag_outlined, color: Colors.white54, size: 20),
+                    onPressed: () => _showReportReasonPicker(
+                      reportType: 'post',
+                      targetId: int.tryParse('${post['id']}') ?? 0,
+                      reportedUserId: int.tryParse('${user['id']}'),
+                      preview: post['caption']?.toString(),
+                    ),
+                  ),
+                ),
+                if (mediaUrl.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: CachedImageLoader(
+                      imageUrl: mediaUrl,
+                      width: double.infinity,
+                      height: 300,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                if ((post['caption']?.toString() ?? '').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                    child: Text(item['caption'].toString(), style: const TextStyle(color: Colors.white)),
+                    child: Text(post['caption'].toString(), style: const TextStyle(color: Colors.white, fontSize: 14)),
                   ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   child: Row(
                     children: [
                       TextButton.icon(
-                        onPressed: () async {
-                          final res = await PlatformEngagementApiService.toggleLike(item['id'] as int);
-                          if (res != null && mounted) {
-                            setState(() {
-                              item['is_liked'] = res['is_liked'];
-                              item['likes_count'] = res['likes_count'];
-                            });
-                          }
-                        },
-                        icon: Icon(liked ? Icons.favorite : Icons.favorite_border, color: liked ? AppColors.neonPink : Colors.white70, size: 20),
-                        label: Text('${item['likes_count'] ?? 0}', style: const TextStyle(color: Colors.white70)),
+                        onPressed: () => _handleLike(post),
+                        icon: Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: isLiked ? AppColors.neonPink : Colors.white70),
+                        label: Text('${post['likes_count'] ?? 0}', style: const TextStyle(color: Colors.white)),
                       ),
                       TextButton.icon(
-                        onPressed: () => _openCommentsSheet(item),
-                        icon: const Icon(Icons.comment_outlined, color: Colors.white70, size: 20),
-                        label: Text('${item['comments_count'] ?? 0}', style: const TextStyle(color: Colors.white70)),
+                        onPressed: () => _openCommentsSheet(post),
+                        icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white70),
+                        label: Text('${post['comments_count'] ?? 0}', style: const TextStyle(color: Colors.white)),
                       ),
                       TextButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: 'https://chinchins.live/social/${item['code'] ?? item['id']}'));
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Share link copied!')));
-                        },
-                        icon: const Icon(Icons.share_outlined, color: Colors.white70, size: 19),
-                        label: const Text('Share', style: TextStyle(color: Colors.white70)),
+                        onPressed: () => _handleShare(post),
+                        icon: const Icon(Icons.share_rounded, color: Colors.white70),
+                        label: Text('${post['shares_count'] ?? 0}', style: const TextStyle(color: Colors.white)),
                       ),
                     ],
                   ),
@@ -379,6 +478,171 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// TikTok-style Full-Screen Vertical Swipe Shorts Feed
+  Widget _buildTikTokShortsFeed() {
+    if (_shorts.isEmpty) {
+      return _buildEmptyFeed(isShort: true);
+    }
+    return RefreshIndicator(
+      onRefresh: _loadFeeds,
+      child: PageView.builder(
+        scrollDirection: Axis.vertical,
+        itemCount: _shorts.length,
+        itemBuilder: (context, idx) {
+          final short = _shorts[idx];
+          final user = short['user'] is Map ? short['user'] as Map : {};
+          final thumbUrl = short['thumbnail_url']?.toString() ?? short['media_url']?.toString() ?? '';
+          final isLiked = short['is_liked'] == true;
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Container(
+                color: Colors.black,
+                child: thumbUrl.isNotEmpty
+                    ? CachedImageLoader(imageUrl: thumbUrl, fit: BoxFit.cover)
+                    : const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white30, size: 78)),
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.78)],
+                  ),
+                ),
+              ),
+              // Right-side TikTok action bar (Like, Comment, Share, Report)
+              Positioned(
+                right: 12,
+                bottom: 28,
+                child: Column(
+                  children: [
+                    ClipOval(
+                      child: CachedImageLoader(
+                        imageUrl: user['avatar_url']?.toString() ?? '',
+                        width: 46,
+                        height: 46,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _tiktokAction(
+                      icon: isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      color: isLiked ? AppColors.neonPink : Colors.white,
+                      label: '${short['likes_count'] ?? 0}',
+                      onTap: () => _handleLike(short),
+                    ),
+                    const SizedBox(height: 16),
+                    _tiktokAction(
+                      icon: Icons.chat_bubble_rounded,
+                      color: Colors.white,
+                      label: '${short['comments_count'] ?? 0}',
+                      onTap: () => _openCommentsSheet(short),
+                    ),
+                    const SizedBox(height: 16),
+                    _tiktokAction(
+                      icon: Icons.share_rounded,
+                      color: Colors.white,
+                      label: '${short['shares_count'] ?? 0}',
+                      onTap: () => _handleShare(short),
+                    ),
+                    const SizedBox(height: 16),
+                    _tiktokAction(
+                      icon: Icons.flag_outlined,
+                      color: Colors.white70,
+                      label: 'Report',
+                      onTap: () => _showReportReasonPicker(
+                        reportType: 'short',
+                        targetId: int.tryParse('${short['id']}') ?? 0,
+                        reportedUserId: int.tryParse('${user['id']}'),
+                        preview: short['caption']?.toString(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Bottom-left Creator Name & Caption
+              Positioned(
+                left: 16,
+                right: 84,
+                bottom: 24,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '@${user['name'] ?? 'Creator'} ${user['country_flag'] ?? ''}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      short['caption']?.toString() ?? 'Short Video',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tiktokAction({required IconData icon, required Color color, required String label, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 32),
+          const SizedBox(height: 3),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyFeed({required bool isShort}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(isShort ? Icons.video_library_rounded : Icons.photo_library_rounded, color: AppColors.neonPink, size: 56),
+            const SizedBox(height: 12),
+            Text(
+              isShort ? 'No Short Videos Yet' : 'No Photo Posts Yet',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              isShort
+                  ? 'Upload the first TikTok-style Short Video so users can Like, Comment & Share!'
+                  : 'Share your first Photo Post so users can Like, Comment & Share!',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: _uploading ? null : () => _openCreateDialog(forceShort: isShort),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.neonPink,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              ),
+              icon: Icon(isShort ? Icons.videocam_rounded : Icons.add_a_photo_rounded),
+              label: Text(isShort ? 'Upload Short Video' : 'Create Photo Post', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
       ),
     );
   }

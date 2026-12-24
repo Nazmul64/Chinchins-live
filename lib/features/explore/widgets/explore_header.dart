@@ -43,6 +43,8 @@ class ExploreHeader extends StatelessWidget {
                   _buildTabItem(title: 'Party', index: 2),
                   const SizedBox(width: 14),
                   _buildTabItem(title: 'Match', index: 3),
+                  const SizedBox(width: 14),
+                  _buildTabItem(title: 'Reels', index: 4),
                 ],
               ),
             ),

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import '../constants/api_constants.dart';
 import '../../features/auth/services/auth_api_service.dart';
 
@@ -101,7 +103,8 @@ class PlatformEngagementApiService {
 
   static Future<Map<String, dynamic>> createSocialPost({
     required String type,
-    required File mediaFile,
+    File? mediaFile,
+    XFile? xFile,
     String caption = '',
     String privacy = 'everyone',
   }) async {
@@ -113,8 +116,23 @@ class PlatformEngagementApiService {
       req.fields['type'] = type;
       req.fields['caption'] = caption;
       req.fields['privacy'] = privacy;
-      req.files.add(await http.MultipartFile.fromPath('media_file', mediaFile.path));
-      final streamed = await req.send().timeout(const Duration(seconds: 45));
+
+      if (xFile != null) {
+        if (kIsWeb) {
+          final bytes = await xFile.readAsBytes();
+          final fallbackName = type == 'short' ? 'short_${DateTime.now().millisecondsSinceEpoch}.mp4' : 'post_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          final filename = xFile.name.isNotEmpty ? xFile.name : fallbackName;
+          req.files.add(http.MultipartFile.fromBytes('media_file', bytes, filename: filename));
+        } else {
+          req.files.add(await http.MultipartFile.fromPath('media_file', xFile.path));
+        }
+      } else if (mediaFile != null) {
+        req.files.add(await http.MultipartFile.fromPath('media_file', mediaFile.path));
+      } else {
+        return {'status': false, 'message': 'No media file selected'};
+      }
+
+      final streamed = await req.send().timeout(const Duration(seconds: 60));
       final body = await streamed.stream.bytesToString();
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic>) return decoded;
@@ -175,6 +193,21 @@ class PlatformEngagementApiService {
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<int?> sharePost(int postId) async {
+    try {
+      final res = await http
+          .post(Uri.parse('${ApiConstants.socialPostById(postId)}/share'), headers: await _headers())
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['shares_count'] != null) {
+          return int.tryParse('${decoded['shares_count']}');
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   /* ==================== FAKE LIVE STREAMS & FLAGGING ==================== */

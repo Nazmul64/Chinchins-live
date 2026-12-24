@@ -20,6 +20,7 @@ import '../../call/services/call_sound_manager.dart';
 import '../../chat/services/chat_api_service.dart';
 import '../../call/screens/go_live_screen.dart';
 import '../../call/services/streaming_service.dart';
+import '../../social/screens/social_feed_screen.dart';
 import '../../rewards/services/daily_rewards_api_service.dart';
 import '../../rewards/widgets/daily_checkin_dialog.dart';
 import '../widgets/app_side_drawer.dart';
@@ -497,10 +498,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             // 3. Center Glowing Go Live Button
             GestureDetector(
               onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const GoLiveScreen()),
-                );
+                _openCreateActionSheet();
               },
               child: Container(
                 width: 48,
@@ -595,6 +593,64 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               label: 'Profile',
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _openCreateActionSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF151029),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 14),
+              const Text('Create & Share', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFFFF2A6D), child: Icon(Icons.videocam_rounded, color: Colors.white)),
+                title: const Text('Go Live', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Start real-time Agora live video broadcast', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const GoLiveScreen()));
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFF9333EA), child: Icon(Icons.movie_creation_rounded, color: Colors.white)),
+                title: const Text('Upload Short Video (Reels)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Post a TikTok-style short video with Like, Comment & Share', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SocialFeedScreen(initialTab: 1, autoOpenCreate: true)));
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFF2563EB), child: Icon(Icons.add_photo_alternate_rounded, color: Colors.white)),
+                title: const Text('Create Photo Post', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Share pictures & moments to the Social Media feed', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SocialFeedScreen(initialTab: 0, autoOpenCreate: true)));
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFF059669), child: Icon(Icons.explore_rounded, color: Colors.white)),
+                title: const Text('Browse Posts & Shorts Feed', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Watch Reels, Like, Comment & Share posts', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SocialFeedScreen(initialTab: 0)));
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
