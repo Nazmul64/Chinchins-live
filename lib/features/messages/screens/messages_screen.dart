@@ -45,11 +45,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   void _loadFromCache() {
-    final cached = HiveCacheService.getCachedConversations();
-    if (cached.isNotEmpty) {
-      _threads = cached.map((c) => ChatThread.fromJson(c)).toList();
-      _isLoading = false;
-    }
+    try {
+      final cached = HiveCacheService.getCachedConversations();
+      if (cached.isNotEmpty) {
+        _threads = cached
+            .map((c) => ChatThread.fromJson(Map<String, dynamic>.from(c)))
+            .toList();
+        _isLoading = false;
+      }
+    } catch (_) {}
   }
 
   @override

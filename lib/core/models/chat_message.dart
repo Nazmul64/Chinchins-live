@@ -213,7 +213,7 @@ class ChatThread {
     DateTime? lastMsgAt;
 
     if (json['last_message'] is Map) {
-      final lm = json['last_message'] as Map<String, dynamic>;
+      final lm = Map<String, dynamic>.from(json['last_message'] as Map);
       lastMsgText = lm['text']?.toString() ?? lm['message']?.toString() ?? '';
       final msgType = lm['type']?.toString() ?? '';
       if (msgType == 'video_call' || msgType == 'call') {
