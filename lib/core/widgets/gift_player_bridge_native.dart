@@ -1,16 +1,23 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gift_player_flutter/gift_player_flutter.dart';
+import 'animated_video_frame_mobile.dart';
 import 'cached_image_loader.dart';
 
-/// Native Android & iOS Live Stream Gift Queue powered by gift_player_flutter ^0.1.4.
-/// Supports SVGA (1.x & 2.x), PAG (libpag), GIF, and Animated/Static WebP with:
-/// - Priority queue + combo coalescing (x10 badge)
-/// - Preload ahead (2 gifts) + 100 MB disk cache + 64 MB LRU RAM cache
-/// - Dynamic sender name & avatar replacement inside SVGA/PAG layers
+bool _isVideoGiftUrl(String url) {
+  final l = url.toLowerCase();
+  return l.contains('.mp4') || l.contains('.webm') || l.contains('.mov') || l.contains('.m4v');
+}
+
+/// Native Android & iOS Live Stream Gift Queue powered by gift_player_flutter ^0.1.4
+/// plus fullscreen native MP4/WebM video gift playback.
+/// Supports Video (MP4/WebM), SVGA (1.x & 2.x), PAG (libpag), GIF, and Animated/Static WebP.
 class ChinchinsGiftQueue {
   late final GiftQueueController _queueController;
   final ValueNotifier<int> activeCombo = ValueNotifier<int>(0);
   final ValueNotifier<String?> activeSenderLabel = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> activeVideoUrl = ValueNotifier<String?>(null);
+  Timer? _videoTimer;
   final List<void Function()> _unsubs = [];
 
   ChinchinsGiftQueue() {
@@ -52,6 +59,17 @@ class ChinchinsGiftQueue {
     final cleanUrl = CachedImageLoader.normalize(url);
     if (cleanUrl.isEmpty) return;
 
+    if (_isVideoGiftUrl(cleanUrl)) {
+      _videoTimer?.cancel();
+      activeVideoUrl.value = cleanUrl;
+      activeSenderLabel.value = '${senderName ?? 'User'} sent ${giftName ?? 'Gift'}';
+      _videoTimer = Timer(const Duration(seconds: 6), () {
+        activeVideoUrl.value = null;
+        activeSenderLabel.value = null;
+      });
+      return;
+    }
+
     final replacements = <String, Replacement>{};
     if (senderName != null && senderName.trim().isNotEmpty) {
       replacements['name'] = Replacement.text(
@@ -85,6 +103,20 @@ class ChinchinsGiftQueue {
             height: height ?? double.infinity,
             child: GiftPlayerSurface(player: _queueController.player),
           ),
+          // Fullscreen MP4/WebM video gift layer
+          ValueListenableBuilder<String?>(
+            valueListenable: activeVideoUrl,
+            builder: (context, videoUrl, _) {
+              if (videoUrl == null || videoUrl.isEmpty) return const SizedBox.shrink();
+              final screen = MediaQuery.of(context).size;
+              final side = screen.width < screen.height ? screen.width : screen.height;
+              return Positioned.fill(
+                child: Center(
+                  child: buildAnimatedVideoFrameOverlay(videoUrl, size: side, scale: 1.0),
+                ),
+              );
+            },
+          ),
           // Combo xN floating pill when identical gifts coalesce
           ValueListenableBuilder<int>(
             valueListenable: activeCombo,
@@ -114,18 +146,20 @@ class ChinchinsGiftQueue {
   }
 
   void dispose() {
+    _videoTimer?.cancel();
     for (final unsub in _unsubs) {
       try {
         unsub();
       } catch (_) {}
     }
     _queueController.dispose();
+    activeVideoUrl.dispose();
     activeCombo.dispose();
     activeSenderLabel.dispose();
   }
 }
 
-/// Declarative SVGA / PAG / GIF / WebP player for Avatar Frames, Badges & Single Gifts.
+/// Declarative Video / SVGA / PAG / GIF / WebP player for Avatar Frames, Badges & Single Gifts.
 Widget buildGiftPlayerAssetView(
   String url, {
   double width = 76,
@@ -135,6 +169,10 @@ Widget buildGiftPlayerAssetView(
 }) {
   final cleanUrl = CachedImageLoader.normalize(url);
   if (cleanUrl.isEmpty) return SizedBox(width: width, height: height);
+
+  if (_isVideoGiftUrl(cleanUrl)) {
+    return buildAnimatedVideoFrameOverlay(cleanUrl, size: width, scale: 1.0);
+  }
 
   return IgnorePointer(
     child: SizedBox(
@@ -152,5 +190,12 @@ Widget buildGiftPlayerAssetView(
 bool isGiftPlayerFormat(String? url) {
   if (url == null || url.isEmpty) return false;
   final l = url.toLowerCase();
-  return l.contains('.svga') || l.contains('.pag') || l.contains('.gif') || l.contains('.webp');
+  return l.contains('.svga') ||
+      l.contains('.pag') ||
+      l.contains('.gif') ||
+      l.contains('.webp') ||
+      l.contains('.mp4') ||
+      l.contains('.webm') ||
+      l.contains('.mov') ||
+      l.contains('.m4v');
 }
