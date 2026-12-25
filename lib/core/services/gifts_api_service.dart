@@ -457,6 +457,8 @@ class GiftsApiService {
       }
 
       final roomIdStr = streamId ?? (callSessionId != null ? callSessionId.toString() : null);
+      // Invalidate cached received gifts for receiver so profile immediately reflects new gift
+      _receivedGiftsMemCache.remove(receiverId.toString());
       final payload = <String, dynamic>{
         'receiver_id': receiverId is int ? receiverId : int.tryParse('$receiverId') ?? receiverId,
         'gift_id': giftId is int ? giftId : int.tryParse('$giftId') ?? giftId,

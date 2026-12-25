@@ -115,6 +115,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
   String _agoraConnectionState = 'Connecting...';
 
   int _callSeconds = 0;
+  final Set<int> _playedCallGiftIds = {};
   Timer? _timer;
   Timer? _pollingTimer;
   Timer? _ringTimeoutTimer;
@@ -750,10 +751,46 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
         _ringTimeoutTimer = null;
         CallSoundManager.stopRingtone();
         if (mounted) {
+          final serverDuration = int.tryParse('${dataMap?['duration_seconds'] ?? statusData['duration_seconds'] ?? 0}') ?? 0;
           setState(() {
             _isConnecting = false;
+            if (serverDuration > 0 && (serverDuration - _callSeconds).abs() >= 2) {
+              _callSeconds = serverDuration;
+            }
           });
           _startCallTimer();
+        }
+      }
+
+      // Sync recent in-call gifts via polling fallback (ensures receiver ALWAYS sees gift animation)
+      final rawRecentGifts = dataMap?['recent_gifts'];
+      if (rawRecentGifts is List && rawRecentGifts.isNotEmpty && mounted) {
+        final savedUser = await AuthApiService.getSavedUser();
+        final myId = int.tryParse('${savedUser?['id'] ?? 0}') ?? 0;
+        for (final item in rawRecentGifts) {
+          if (item is! Map) continue;
+          final ugId = int.tryParse('${item['id'] ?? 0}') ?? 0;
+          if (ugId <= 0 || _playedCallGiftIds.contains(ugId)) continue;
+          _playedCallGiftIds.add(ugId);
+          final senderId = int.tryParse('${item['sender_id'] ?? 0}') ?? 0;
+          if (myId > 0 && senderId == myId) continue; // Sender already played locally
+          final giftName = item['gift_name']?.toString() ?? 'Luxury Gift';
+          final animUrl = item['animation_url']?.toString() ?? item['image_url']?.toString();
+          final senderName = item['sender_name']?.toString() ?? 'Partner';
+          final coins = int.tryParse('${item['coins'] ?? 0}') ?? 0;
+          _giftAnimKey.currentState?.playGiftAnimationDynamic(
+            giftName: giftName,
+            animationUrl: animUrl,
+            senderName: senderName,
+            coins: coins,
+          );
+          _chatKey.currentState?.addIncomingMessage({
+            'id': 'poll_gift_$ugId',
+            'sender_name': senderName,
+            'message': '🎁 sent $giftName ($coins Coins)!',
+            'type': 'gift',
+            'is_me': false,
+          });
         }
       }
       AppLogger.call('AgoraPoll', 'Status polled: "$status" | isLive: $_isCallLive | isConnecting: $_isConnecting | raw: ${statusData['status']}');

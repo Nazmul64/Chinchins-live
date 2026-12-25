@@ -39,7 +39,7 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
   }
 
   Future<void> _loadGifts() async {
-    final data = await GiftsApiService.getReceivedGifts(widget.userId);
+    final data = await GiftsApiService.getReceivedGifts(widget.userId, forceRefresh: true);
     if (mounted) {
       setState(() {
         _giftsData = data;
