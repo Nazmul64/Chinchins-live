@@ -272,13 +272,13 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
         : rawPrivs.where((p) => p['category'] == _selectedCategory).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0520),
+      backgroundColor: const Color(0xFF070316),
       body: Container(
         decoration: const BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(0, -0.6),
-            radius: 1.2,
-            colors: [Color(0xFF2D116D), Color(0xFF140836), Color(0xFF090418)],
+            center: Alignment(0, -0.75),
+            radius: 1.35,
+            colors: [Color(0xFF3B1578), Color(0xFF18083A), Color(0xFF070316)],
           ),
         ),
         child: SafeArea(
@@ -456,16 +456,19 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     final hasVideoFrame = _isVideoAsset(cleanFrame);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF3E1C78), Color(0xFF210E4B), Color(0xFF422006)],
+          colors: [Color(0xFF4C1D95), Color(0xFF1E0B4B), Color(0xFF451A03)],
         ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.8), width: 1.5),
-        boxShadow: [BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.35), blurRadius: 18)],
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.88), width: 1.6),
+        boxShadow: [
+          BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.22), blurRadius: 24, offset: const Offset(0, 6)),
+          BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.35), blurRadius: 18),
+        ],
       ),
       child: Row(
         children: [

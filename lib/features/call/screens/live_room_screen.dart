@@ -3160,6 +3160,144 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     );
   }
 
+  List<Map<String, dynamic>> _adminReactions = [];
+  bool _reactionsLoaded = false;
+
+  Future<void> _loadAdminReactions() async {
+    if (_reactionsLoaded) return;
+    _reactionsLoaded = true;
+    try {
+      final res = await http.get(
+        Uri.parse(ApiConstants.reactions),
+        headers: {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body);
+        final list = body is List
+            ? body
+            : (body is Map && body['data'] is List ? body['data'] as List : []);
+        if (mounted) {
+          setState(() {
+            _adminReactions = list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('[LiveRoom] Reactions load error: $e');
+    }
+  }
+
+  Future<void> _showLiveReactionsSheet() async {
+    await _loadAdminReactions();
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF160B30),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '✨ Live Reactions',
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    '${_adminReactions.length} available',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_adminReactions.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      'No reactions configured in Admin Panel yet.',
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 210,
+                  child: GridView.builder(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 0.9,
+                    ),
+                    itemCount: _adminReactions.length,
+                    itemBuilder: (_, i) {
+                      final r = _adminReactions[i];
+                      final title = (r['title'] ?? r['name'] ?? 'React').toString();
+                      final iconUrl = (r['image_url'] ?? r['icon_url'] ?? r['image'] ?? '').toString();
+                      final emoji = (r['emoji'] ?? '🔥').toString();
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          if (iconUrl.isNotEmpty && isGiftPlayerFormat(iconUrl)) {
+                            _giftQueue.enqueue(
+                              url: iconUrl,
+                              senderName: AuthApiService.currentUser?.name ?? 'User',
+                              giftName: title,
+                            );
+                          }
+                          _commentController.text = '$emoji $title';
+                          _sendComment();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (iconUrl.isNotEmpty)
+                                Expanded(
+                                  child: CachedImageLoader(
+                                    imageUrl: iconUrl,
+                                    width: 44,
+                                    height: 44,
+                                    fit: BoxFit.contain,
+                                  ),
+                                )
+                              else
+                                Text(emoji, style: const TextStyle(fontSize: 28)),
+                              const SizedBox(height: 4),
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Bottom Floating Action Bar matching latest screenshot
   Widget _buildBottomBar() {
     return Positioned(
@@ -3182,6 +3320,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                   border: Border.all(color: Colors.white24, width: 0.8),
                 ),
                 child: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white, size: 20),
+              ),
+            ),
+
+            const SizedBox(width: 8),
+
+            // 1b. Dynamic Admin Reactions Picker Button
+            GestureDetector(
+              onTap: _showLiveReactionsSheet,
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 0.9),
+                ),
+                child: const Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFFFFD54F), size: 22),
               ),
             ),
 
