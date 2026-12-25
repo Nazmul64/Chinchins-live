@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:gift_player_flutter/gift_player_flutter.dart';
 import 'animated_video_frame_mobile.dart';
 import 'cached_image_loader.dart';
 
@@ -9,45 +8,14 @@ bool _isVideoGiftUrl(String url) {
   return l.contains('.mp4') || l.contains('.webm') || l.contains('.mov') || l.contains('.m4v');
 }
 
-/// Native Android & iOS Live Stream Gift Queue powered by gift_player_flutter ^0.1.4
-/// plus fullscreen native MP4/WebM video gift playback.
-/// Supports Video (MP4/WebM), SVGA (1.x & 2.x), PAG (libpag), GIF, and Animated/Static WebP.
+/// Native Android & iOS Live Stream Gift Queue supporting:
+/// - Fullscreen MP4/WebM/MOV animated video gifts
+/// - Animated GIF / WebP / PNG overlay gifts with combo xN badge
 class ChinchinsGiftQueue {
-  late final GiftQueueController _queueController;
   final ValueNotifier<int> activeCombo = ValueNotifier<int>(0);
   final ValueNotifier<String?> activeSenderLabel = ValueNotifier<String?>(null);
-  final ValueNotifier<String?> activeVideoUrl = ValueNotifier<String?>(null);
-  Timer? _videoTimer;
-  final List<void Function()> _unsubs = [];
-
-  ChinchinsGiftQueue() {
-    _queueController = GiftQueueController(
-      queueOptions: const GiftQueueOptions(
-        maxLength: 50,
-        preloadAhead: 2,
-        coalesce: true,
-      ),
-    );
-
-    _unsubs.add(
-      _queueController.queue.onItemStart.listen((item) {
-        activeCombo.value = item.count;
-      }),
-    );
-    _unsubs.add(
-      _queueController.queue.onItemEnd.listen((_) {
-        activeCombo.value = 0;
-        activeSenderLabel.value = null;
-      }),
-    );
-    _unsubs.add(
-      _queueController.queue.onItemError.listen((err) {
-        debugPrint('[ChinchinsGiftQueue] Skipped broken gift ${err.item.src}: ${err.error.code}');
-        activeCombo.value = 0;
-        activeSenderLabel.value = null;
-      }),
-    );
-  }
+  final ValueNotifier<String?> activeMediaUrl = ValueNotifier<String?>(null);
+  Timer? _clearTimer;
 
   void enqueue({
     required String url,
@@ -59,107 +27,115 @@ class ChinchinsGiftQueue {
     final cleanUrl = CachedImageLoader.normalize(url);
     if (cleanUrl.isEmpty) return;
 
-    if (_isVideoGiftUrl(cleanUrl)) {
-      _videoTimer?.cancel();
-      activeVideoUrl.value = cleanUrl;
-      activeSenderLabel.value = '${senderName ?? 'User'} sent ${giftName ?? 'Gift'}';
-      _videoTimer = Timer(const Duration(seconds: 6), () {
-        activeVideoUrl.value = null;
-        activeSenderLabel.value = null;
-      });
-      return;
-    }
+    _clearTimer?.cancel();
+    activeCombo.value = activeCombo.value + 1;
+    activeMediaUrl.value = cleanUrl;
+    activeSenderLabel.value = '${senderName ?? 'User'} sent ${giftName ?? 'Gift'}';
 
-    final replacements = <String, Replacement>{};
-    if (senderName != null && senderName.trim().isNotEmpty) {
-      replacements['name'] = Replacement.text(
-        senderName.trim(),
-        style: const GiftTextStyle(size: 36, color: Colors.white),
-      );
-      activeSenderLabel.value = '$senderName${giftName != null ? ' · $giftName' : ''}';
-    }
-    if (senderAvatarUrl != null && senderAvatarUrl.trim().isNotEmpty) {
-      final cleanAvatar = CachedImageLoader.normalize(senderAvatarUrl);
-      if (cleanAvatar.startsWith('http')) {
-        replacements['avatar'] = Replacement.image(cleanAvatar);
-      }
-    }
+    final duration = _isVideoGiftUrl(cleanUrl)
+        ? const Duration(seconds: 6)
+        : const Duration(seconds: 4);
 
-    _queueController.queue.add(
-      cleanUrl,
-      priority: priority,
-      replacements: replacements.isEmpty ? null : replacements,
-    );
+    _clearTimer = Timer(duration, () {
+      activeMediaUrl.value = null;
+      activeSenderLabel.value = null;
+      activeCombo.value = 0;
+    });
   }
 
   /// Transparent full-screen gift animation overlay (never blocks live video touches).
   Widget buildOverlay({double? width, double? height}) {
     return IgnorePointer(
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: width ?? double.infinity,
-            height: height ?? double.infinity,
-            child: GiftPlayerSurface(player: _queueController.player),
-          ),
-          // Fullscreen MP4/WebM video gift layer
-          ValueListenableBuilder<String?>(
-            valueListenable: activeVideoUrl,
-            builder: (context, videoUrl, _) {
-              if (videoUrl == null || videoUrl.isEmpty) return const SizedBox.shrink();
-              final screen = MediaQuery.of(context).size;
-              final side = screen.width < screen.height ? screen.width : screen.height;
-              return Positioned.fill(
-                child: Center(
-                  child: buildAnimatedVideoFrameOverlay(videoUrl, size: side, scale: 1.0),
-                ),
-              );
-            },
-          ),
-          // Combo xN floating pill when identical gifts coalesce
-          ValueListenableBuilder<int>(
-            valueListenable: activeCombo,
-            builder: (_, combo, _) {
-              if (combo <= 1) return const SizedBox.shrink();
-              return Positioned(
-                top: 90,
-                right: 18,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFF2A6D)]),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [BoxShadow(color: Colors.amber.withValues(alpha: 0.6), blurRadius: 12)],
+      child: ValueListenableBuilder<String?>(
+        valueListenable: activeMediaUrl,
+        builder: (context, url, _) {
+          if (url == null || url.isEmpty) return const SizedBox.shrink();
+          final screen = MediaQuery.of(context).size;
+          final w = width ?? screen.width;
+          final h = height ?? screen.height;
+          final side = w < h ? w : h;
+
+          return SizedBox(
+            width: w,
+            height: h,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (_isVideoGiftUrl(url))
+                  Positioned.fill(
+                    child: Center(
+                      child: buildAnimatedVideoFrameOverlay(url, size: side, scale: 1.0),
+                    ),
+                  )
+                else if (!url.toLowerCase().contains('.svga') && !url.toLowerCase().contains('.pag'))
+                  Center(
+                    child: CachedImageLoader(
+                      imageUrl: url,
+                      width: w * 0.72,
+                      height: h * 0.55,
+                      fit: BoxFit.contain,
+                    ),
                   ),
-                  child: Text(
-                    'x$combo COMBO!',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
-                  ),
+                ValueListenableBuilder<int>(
+                  valueListenable: activeCombo,
+                  builder: (_, combo, _) {
+                    if (combo <= 1) return const SizedBox.shrink();
+                    return Positioned(
+                      top: 90,
+                      right: 18,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [Color(0xFFFFD700), Color(0xFFFF2A6D)]),
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [BoxShadow(color: Colors.amber.withValues(alpha: 0.6), blurRadius: 12)],
+                        ),
+                        child: Text(
+                          'x$combo COMBO!',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
-        ],
+                ValueListenableBuilder<String?>(
+                  valueListenable: activeSenderLabel,
+                  builder: (_, label, _) {
+                    if (label == null || label.isEmpty) return const SizedBox.shrink();
+                    return Positioned(
+                      bottom: 130,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [Color(0xDD1A0B2E), Color(0xDD4A148C)]),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: Colors.amberAccent, width: 1.4),
+                        ),
+                        child: Text(
+                          '🎁 $label',
+                          style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.w800, fontSize: 14),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
   void dispose() {
-    _videoTimer?.cancel();
-    for (final unsub in _unsubs) {
-      try {
-        unsub();
-      } catch (_) {}
-    }
-    _queueController.dispose();
-    activeVideoUrl.dispose();
+    _clearTimer?.cancel();
+    activeMediaUrl.dispose();
     activeCombo.dispose();
     activeSenderLabel.dispose();
   }
 }
 
-/// Declarative Video / SVGA / PAG / GIF / WebP player for Avatar Frames, Badges & Single Gifts.
+/// Declarative Video / GIF / WebP / Image player for Avatar Frames, Badges & Single Gifts.
 Widget buildGiftPlayerAssetView(
   String url, {
   double width = 76,
@@ -174,15 +150,17 @@ Widget buildGiftPlayerAssetView(
     return buildAnimatedVideoFrameOverlay(cleanUrl, size: width, scale: 1.0);
   }
 
+  final lower = cleanUrl.toLowerCase();
+  if (lower.contains('.svga') || lower.contains('.pag')) {
+    return SizedBox(width: width, height: height);
+  }
+
   return IgnorePointer(
-    child: SizedBox(
+    child: CachedImageLoader(
+      imageUrl: cleanUrl,
       width: width,
       height: height,
-      child: GiftPlayerView(
-        src: cleanUrl,
-        loops: loops,
-        onEnd: onEnd,
-      ),
+      fit: BoxFit.contain,
     ),
   );
 }

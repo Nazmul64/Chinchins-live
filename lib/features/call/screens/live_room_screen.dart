@@ -3249,7 +3249,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                           if (iconUrl.isNotEmpty && isGiftPlayerFormat(iconUrl)) {
                             _giftQueue.enqueue(
                               url: iconUrl,
-                              senderName: AuthApiService.currentUser?.name ?? 'User',
+                              senderName: _mySavedUser?['name']?.toString() ?? 'User',
                               giftName: title,
                             );
                           }
