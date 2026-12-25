@@ -12,6 +12,7 @@ import '../../../core/utils/app_logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../auth/services/auth_api_service.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/in_call_recharge_gems_sheet.dart';
 import '../../../core/utils/permission_helper.dart';
