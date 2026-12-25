@@ -705,41 +705,72 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                 // Action Row: React (tap or long-press for all 7 FB reactions) | Comment | Share
                 const Divider(color: Colors.white10, height: 12),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      GestureDetector(
-                        onLongPress: () => setState(() {
-                          _openReactionPickerPostId = _openReactionPickerPostId == postId ? null : postId;
-                        }),
-                        child: TextButton.icon(
-                          onPressed: () {
-                            if (_openReactionPickerPostId == postId) {
-                              setState(() => _openReactionPickerPostId = null);
-                            } else {
-                              setState(() => _openReactionPickerPostId = postId);
-                            }
-                          },
-                          icon: Text(activeReaction?.emoji ?? '👍', style: const TextStyle(fontSize: 18)),
-                          label: Text(
-                            activeReaction?.label ?? 'React',
-                            style: TextStyle(
-                              color: activeReaction?.color ?? Colors.white70,
-                              fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: GestureDetector(
+                            onLongPress: () => setState(() {
+                              _openReactionPickerPostId = _openReactionPickerPostId == postId ? null : postId;
+                            }),
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () {
+                                if (_openReactionPickerPostId == postId) {
+                                  setState(() => _openReactionPickerPostId = null);
+                                } else {
+                                  setState(() => _openReactionPickerPostId = postId);
+                                }
+                              },
+                              icon: Text(activeReaction?.emoji ?? '👍', style: const TextStyle(fontSize: 16)),
+                              label: Text(
+                                activeReaction?.label ?? 'React',
+                                style: TextStyle(
+                                  color: activeReaction?.color ?? Colors.white70,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: () => _openCommentsSheet(post),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white70, size: 19),
-                        label: Text('Comment (${post['comments_count'] ?? 0})', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _openCommentsSheet(post),
+                            icon: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white70, size: 17),
+                            label: Text('Comment (${post['comments_count'] ?? 0})', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          ),
+                        ),
                       ),
-                      TextButton.icon(
-                        onPressed: () => _handleShare(post),
-                        icon: const Icon(Icons.share_rounded, color: Colors.white70, size: 19),
-                        label: Text('Share (${post['shares_count'] ?? 0})', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _handleShare(post),
+                            icon: const Icon(Icons.share_rounded, color: Colors.white70, size: 17),
+                            label: Text('Share (${post['shares_count'] ?? 0})', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          ),
+                        ),
                       ),
                     ],
                   ),

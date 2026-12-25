@@ -309,10 +309,9 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
     );
   }
 
-  /// Exact Live Video Button matching screenshot: #E91E63 -> #9C27B0
-  /// White circular interior + outer soft purple-pink neon halo ring + Gradient Video Camera with white Play triangle
+  /// Compact Live Video Button (#E91E63 -> #9C27B0) — never overlaps country name
   Widget _buildFloatingVideoButton(bool isLive) {
-    const double buttonSize = 56.0;
+    const double buttonSize = 36.0;
 
     return AnimatedBuilder(
       animation: _animController,
@@ -323,32 +322,32 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
         return Transform.scale(
           scale: scale,
           child: Container(
-            width: buttonSize + 8,
-            height: buttonSize + 8,
-            padding: const EdgeInsets.all(4.0),
+            width: buttonSize + 6,
+            height: buttonSize + 6,
+            padding: const EdgeInsets.all(2.5),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
                 color: const Color(0xFF9C27B0).withValues(alpha: 0.65 + 0.2 * pulse),
-                width: 1.4,
+                width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
                   color: const Color(0xFFD500F9).withValues(alpha: 0.35 + 0.15 * pulse),
-                  blurRadius: 14,
-                  spreadRadius: 1.2,
+                  blurRadius: 10,
+                  spreadRadius: 0.8,
                 ),
                 BoxShadow(
-                  color: const Color(0xFF8000FF).withValues(alpha: 0.32),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
+                  color: const Color(0xFF8000FF).withValues(alpha: 0.28),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
             child: Container(
               width: buttonSize,
               height: buttonSize,
-              padding: const EdgeInsets.all(2.4),
+              padding: const EdgeInsets.all(2.0),
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
@@ -388,15 +387,15 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
                         child: const Icon(
                           Icons.videocam_rounded,
                           color: Colors.white,
-                          size: 31,
+                          size: 19,
                         ),
                       ),
                       Transform.translate(
-                        offset: const Offset(-3.5, 0),
+                        offset: const Offset(-2.2, 0),
                         child: const Icon(
                           Icons.play_arrow_rounded,
                           color: Color(0xFFFFFFFF),
-                          size: 14,
+                          size: 9,
                         ),
                       ),
                     ],
