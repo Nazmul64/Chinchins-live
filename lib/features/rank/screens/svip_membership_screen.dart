@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
 
 class SvipMembershipScreen extends StatefulWidget {
@@ -320,6 +322,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                               levelName: curLvlName,
                               tierLabel: curTierLabel,
                               badgeUrl: _overview['current_badge_icon_url']?.toString(),
+                              frameUrl: sel?['frame_url']?.toString() ?? _overview['current_frame_url']?.toString(),
                               curPts: curPts,
                               targetPts: targetPts,
                               remPts: remPts,
@@ -431,16 +434,26 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     );
   }
 
+  bool _isVideoAsset(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    return lower.contains('.mp4') || lower.contains('.webm') || lower.contains('.mov') || lower.contains('.m4v');
+  }
+
   Widget _buildHeroCard({
     required String levelName,
     required String tierLabel,
     String? badgeUrl,
+    String? frameUrl,
     required int curPts,
     required int targetPts,
     required int remPts,
     required double ratio,
     required String nextLvlName,
   }) {
+    final cleanFrame = (frameUrl != null && frameUrl.isNotEmpty) ? CachedImageLoader.normalize(frameUrl) : '';
+    final hasVideoFrame = _isVideoAsset(cleanFrame);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -455,30 +468,46 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
       ),
       child: Row(
         children: [
-          // Dynamic Luxury Winged Crown Shield from Admin Panel
+          // Dynamic SVIP Emblem wrapped with Animated Flaming Crown Video Frame Overlay
           SizedBox(
-            width: 100,
-            height: 100,
-            child: (badgeUrl != null && badgeUrl.isNotEmpty)
-                ? CachedImageLoader(imageUrl: badgeUrl, width: 100, height: 100, fit: BoxFit.contain)
-                : Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFF9A3412)],
-                      ),
-                      border: Border.all(color: Colors.white70, width: 2),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('👑', style: TextStyle(fontSize: 22)),
-                        Text(levelName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
-                      ],
-                    ),
+            width: 108,
+            height: 108,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                SizedBox(
+                  width: 78,
+                  height: 78,
+                  child: (badgeUrl != null && badgeUrl.isNotEmpty)
+                      ? CachedImageLoader(imageUrl: badgeUrl, width: 78, height: 78, fit: BoxFit.contain)
+                      : Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFF9A3412)],
+                            ),
+                            border: Border.all(color: Colors.white70, width: 2),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Text('👑', style: TextStyle(fontSize: 18)),
+                              Text(levelName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                            ],
+                          ),
+                        ),
+                ),
+                if (hasVideoFrame)
+                  buildAnimatedVideoFrameOverlay(cleanFrame, size: 112)
+                else if (cleanFrame.isNotEmpty)
+                  IgnorePointer(
+                    child: CachedImageLoader(imageUrl: cleanFrame, width: 108, height: 108, fit: BoxFit.contain),
                   ),
+              ],
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(

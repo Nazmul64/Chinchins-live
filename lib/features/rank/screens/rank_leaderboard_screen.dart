@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
 import 'leaderboard_reward_screen.dart';
 import 'svip_membership_screen.dart';
@@ -578,6 +580,11 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
     final svipLevel = int.tryParse('${item['svip_level'] ?? 0}') ?? 0;
     final scoreFormatted = item['consume_formatted']?.toString() ?? '${item['score'] ?? 0}';
     final rankMedalUrl = item['rank_medal_url']?.toString() ?? item['badge_icon_url']?.toString();
+    final rawFrameUrl = item['avatar_frame_url']?.toString() ?? '';
+    final normalizedFrameUrl = rawFrameUrl.trim().isNotEmpty ? CachedImageLoader.normalize(rawFrameUrl.trim()) : '';
+    final isVideoFrame = normalizedFrameUrl.toLowerCase().contains('.mp4') ||
+        normalizedFrameUrl.toLowerCase().contains('.webm') ||
+        normalizedFrameUrl.toLowerCase().contains('.mov');
 
     List<Color> bgGradient;
     Color borderColor;
@@ -620,19 +627,35 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
         children: [
           _buildShieldBadge(rank, rankMedalUrl),
           const SizedBox(width: 10),
-          // Circular Avatar with crisp white border
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 2),
-              color: const Color(0xFF5B21B6),
-            ),
-            child: ClipOval(
-              child: avatar.isNotEmpty
-                  ? CachedImageLoader(imageUrl: avatar, width: 56, height: 56, fit: BoxFit.cover)
-                  : const Icon(Icons.person_rounded, color: Color(0xFFD8B4FE), size: 34),
+          // Circular Avatar + Optional Animated Video / Image Frame Overlay
+          SizedBox(
+            width: 66,
+            height: 66,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.8),
+                    color: const Color(0xFF5B21B6),
+                  ),
+                  child: ClipOval(
+                    child: avatar.isNotEmpty
+                        ? CachedImageLoader(imageUrl: avatar, width: 50, height: 50, fit: BoxFit.cover)
+                        : const Icon(Icons.person_rounded, color: Color(0xFFD8B4FE), size: 30),
+                  ),
+                ),
+                if (isVideoFrame)
+                  buildAnimatedVideoFrameOverlay(normalizedFrameUrl, size: 74)
+                else if (normalizedFrameUrl.isNotEmpty)
+                  IgnorePointer(
+                    child: CachedImageLoader(imageUrl: normalizedFrameUrl, width: 66, height: 66, fit: BoxFit.contain),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 12),
