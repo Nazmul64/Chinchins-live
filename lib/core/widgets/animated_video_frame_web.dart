@@ -9,6 +9,8 @@ int _avatarVideoFrameCounter = 0;
 /// using CSS mix-blend-mode: screen (pure black background becomes 100% transparent,
 /// letting the glowing flames/crown animate seamlessly around the circular avatar).
 Widget buildAnimatedVideoFrameOverlay(String videoUrl, {double size = 76}) {
+  final isTransparentWebm = videoUrl.toLowerCase().contains('.webm');
+  final blendMode = isTransparentWebm ? 'normal' : 'screen';
   final viewType = 'chinchins-avatar-frame-${_avatarVideoFrameCounter++}-${videoUrl.hashCode}';
   ui_web.platformViewRegistry.registerViewFactory(viewType, (int viewId) {
     final wrapper = html.DivElement()
@@ -20,7 +22,7 @@ Widget buildAnimatedVideoFrameOverlay(String videoUrl, {double size = 76}) {
       ..style.alignItems = 'center'
       ..style.justifyContent = 'center'
       ..style.background = 'transparent'
-      ..style.mixBlendMode = 'screen';
+      ..style.mixBlendMode = blendMode;
 
     final video = html.VideoElement()
       ..src = videoUrl
@@ -34,7 +36,7 @@ Widget buildAnimatedVideoFrameOverlay(String videoUrl, {double size = 76}) {
       ..style.height = '100%'
       ..style.objectFit = 'contain'
       ..style.pointerEvents = 'none'
-      ..style.mixBlendMode = 'screen'
+      ..style.mixBlendMode = blendMode
       ..style.background = 'transparent';
 
     video.onCanPlay.listen((_) {

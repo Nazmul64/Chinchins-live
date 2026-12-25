@@ -22,6 +22,7 @@ class _MobileVideoFrameOverlayState extends State<_MobileVideoFrameOverlay> {
   void initState() {
     super.initState();
     final safeUrl = widget.videoUrl.replaceAll('"', '&quot;');
+    final blendMode = widget.videoUrl.toLowerCase().contains('.webm') ? 'normal' : 'screen';
     final html = '''
 <!DOCTYPE html>
 <html>
@@ -29,7 +30,7 @@ class _MobileVideoFrameOverlayState extends State<_MobileVideoFrameOverlay> {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-  video { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: screen; background: transparent; pointer-events: none; }
+  video { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: $blendMode; background: transparent; pointer-events: none; }
 </style>
 </head>
 <body>
