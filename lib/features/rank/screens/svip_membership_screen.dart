@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../services/rank_leaderboard_service.dart';
 
 class SvipMembershipScreen extends StatefulWidget {
@@ -318,6 +319,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                             _buildHeroCard(
                               levelName: curLvlName,
                               tierLabel: curTierLabel,
+                              badgeUrl: _overview['current_badge_icon_url']?.toString(),
                               curPts: curPts,
                               targetPts: targetPts,
                               remPts: remPts,
@@ -432,6 +434,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   Widget _buildHeroCard({
     required String levelName,
     required String tierLabel,
+    String? badgeUrl,
     required int curPts,
     required int targetPts,
     required int remPts,
@@ -452,30 +455,30 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
       ),
       child: Row(
         children: [
-          // Glowing Gold Winged Shield
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFF9A3412)],
-              ),
-              border: Border.all(color: Colors.white70, width: 2),
-              boxShadow: [BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.55), blurRadius: 16)],
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text('👑', style: TextStyle(fontSize: 22)),
-                Text(
-                  levelName,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20, shadows: [Shadow(color: Colors.black54, blurRadius: 4)]),
-                ),
-              ],
-            ),
+          // Dynamic Luxury Winged Crown Shield from Admin Panel
+          SizedBox(
+            width: 100,
+            height: 100,
+            child: (badgeUrl != null && badgeUrl.isNotEmpty)
+                ? CachedImageLoader(imageUrl: badgeUrl, width: 100, height: 100, fit: BoxFit.contain)
+                : Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFF9A3412)],
+                      ),
+                      border: Border.all(color: Colors.white70, width: 2),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text('👑', style: TextStyle(fontSize: 22)),
+                        Text(levelName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
+                      ],
+                    ),
+                  ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -531,23 +534,24 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   Widget _buildLevelShieldSelector() {
     final tierLevels = _levels.where((l) => (int.tryParse('${l['level_number'] ?? 0}') ?? 0) > 0).toList();
     return SizedBox(
-      height: 78,
+      height: 86,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: tierLevels.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, idx) {
           final lvl = tierLevels[idx];
           final num = int.tryParse('${lvl['level_number'] ?? 1}') ?? 1;
           final active = num == _selectedLevelNumber;
           final color = _parseColor(lvl['color_hex']?.toString(), const Color(0xFFFFCA28));
+          final badgeUrl = lvl['badge_icon_url']?.toString() ?? '';
 
           return GestureDetector(
             onTap: () => setState(() => _selectedLevelNumber = num),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              width: 66,
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              width: 70,
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
               decoration: BoxDecoration(
                 color: active ? const Color(0xFF311466) : const Color(0xFF170B38),
                 borderRadius: BorderRadius.circular(14),
@@ -562,19 +566,26 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.6)]),
-                      border: Border.all(color: Colors.white60, width: 1.2),
+                  if (badgeUrl.isNotEmpty)
+                    SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: CachedImageLoader(imageUrl: badgeUrl, width: 46, height: 46, fit: BoxFit.contain),
+                    )
+                  else
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.6)]),
+                        border: Border.all(color: Colors.white60, width: 1.2),
+                      ),
+                      child: Icon(num >= 6 ? Icons.workspace_premium_rounded : Icons.star_rounded, color: Colors.white, size: 19),
                     ),
-                    child: Icon(num >= 6 ? Icons.workspace_premium_rounded : Icons.star_rounded, color: Colors.white, size: 19),
-                  ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   Text(
-                    'SVIP$num',
+                    lvl['name']?.toString() ?? 'SVIP$num',
                     style: TextStyle(
                       color: active ? const Color(0xFFFFE066) : Colors.white70,
                       fontSize: 11,
