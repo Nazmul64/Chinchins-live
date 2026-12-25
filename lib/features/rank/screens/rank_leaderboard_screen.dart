@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
@@ -658,6 +659,8 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
                 ),
                 if (isVideoFrame)
                   buildAnimatedVideoFrameOverlay(normalizedFrameUrl, size: 78, scale: 1.35)
+                else if (isGiftPlayerFormat(normalizedFrameUrl))
+                  buildGiftPlayerAssetView(normalizedFrameUrl, width: 72, height: 72, loops: 0)
                 else if (normalizedFrameUrl.isNotEmpty)
                   IgnorePointer(
                     child: CachedImageLoader(imageUrl: normalizedFrameUrl, width: 70, height: 70, fit: BoxFit.contain),

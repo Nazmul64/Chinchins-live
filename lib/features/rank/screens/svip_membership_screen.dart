@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
@@ -507,6 +508,8 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                 ),
                 if (hasVideoFrame)
                   buildAnimatedVideoFrameOverlay(cleanFrame, size: 116, scale: 1.35)
+                else if (isGiftPlayerFormat(cleanFrame))
+                  buildGiftPlayerAssetView(cleanFrame, width: 112, height: 112, loops: 0)
                 else if (cleanFrame.isNotEmpty)
                   IgnorePointer(
                     child: CachedImageLoader(imageUrl: cleanFrame, width: 112, height: 112, fit: BoxFit.contain),

@@ -16,6 +16,7 @@ import '../../../core/services/feature_permission_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../wallet/services/wallet_api_service.dart';
@@ -122,6 +123,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   final GlobalKey<GiftAnimationOverlayState> _giftAnimKey = GlobalKey<GiftAnimationOverlayState>();
   final GlobalKey<TopGiftBannerOverlayState> _topGiftBannerKey = GlobalKey<TopGiftBannerOverlayState>();
+  final ChinchinsGiftQueue _giftQueue = ChinchinsGiftQueue();
   final List<Map<String, dynamic>> _liveComments = [];
   final TextEditingController _commentController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -322,6 +324,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
       _activeSession = null;
     }
 
+    _giftQueue.dispose();
     _commentController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -1085,7 +1088,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         });
         _scrollToBottom();
 
-        // 1. Trigger Fullscreen Animation
+        // 1. Trigger Fullscreen Animation (native SVGA/PAG/GIF/WebP queue + legacy overlay)
+        if (isGiftPlayerFormat(animUrl)) {
+          _giftQueue.enqueue(
+            url: animUrl!,
+            priority: parsedCoins >= 1000 ? 10 : 5,
+            senderName: senderName.toString(),
+            senderAvatarUrl: senderAvatar,
+            giftName: giftName.toString(),
+          );
+        }
         _giftAnimKey.currentState?.playGiftAnimationDynamic(
           giftName: giftName,
           animationUrl: animUrl,
@@ -2515,6 +2527,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           body: Stack(
             fit: StackFit.expand,
             children: [
+              // 🎁 Native SVGA / PAG / GIF / WebP Transparent Gift Queue Overlay
+              Positioned.fill(child: _giftQueue.buildOverlay()),
               // 1. Fullscreen Raw Crystal-Clear Live Video Stream (0 Dark Overlays)
               _buildVideoGrid(),
 
