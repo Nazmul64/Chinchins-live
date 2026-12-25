@@ -1669,9 +1669,11 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
           ),
         ),
         Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               Container(
                 width: 150,
                 height: 150,
@@ -1733,6 +1735,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ],
