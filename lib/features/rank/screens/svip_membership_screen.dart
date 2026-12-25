@@ -468,19 +468,24 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
       ),
       child: Row(
         children: [
-          // Dynamic SVIP Emblem wrapped with Animated Flaming Crown Video Frame Overlay
+          // Dynamic SVIP Emblem wrapped with Animated Flaming Crown Video Frame AROUND Outside
           SizedBox(
-            width: 108,
-            height: 108,
+            width: 112,
+            height: 112,
             child: Stack(
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
                 SizedBox(
-                  width: 78,
-                  height: 78,
+                  width: hasVideoFrame ? 64 : 84,
+                  height: hasVideoFrame ? 64 : 84,
                   child: (badgeUrl != null && badgeUrl.isNotEmpty)
-                      ? CachedImageLoader(imageUrl: badgeUrl, width: 78, height: 78, fit: BoxFit.contain)
+                      ? CachedImageLoader(
+                          imageUrl: badgeUrl,
+                          width: hasVideoFrame ? 64 : 84,
+                          height: hasVideoFrame ? 64 : 84,
+                          fit: BoxFit.contain,
+                        )
                       : Container(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
@@ -494,17 +499,17 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text('👑', style: TextStyle(fontSize: 18)),
-                              Text(levelName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                              const Text('👑', style: TextStyle(fontSize: 16)),
+                              Text(levelName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
                             ],
                           ),
                         ),
                 ),
                 if (hasVideoFrame)
-                  buildAnimatedVideoFrameOverlay(cleanFrame, size: 112)
+                  buildAnimatedVideoFrameOverlay(cleanFrame, size: 116, scale: 1.35)
                 else if (cleanFrame.isNotEmpty)
                   IgnorePointer(
-                    child: CachedImageLoader(imageUrl: cleanFrame, width: 108, height: 108, fit: BoxFit.contain),
+                    child: CachedImageLoader(imageUrl: cleanFrame, width: 112, height: 112, fit: BoxFit.contain),
                   ),
               ],
             ),

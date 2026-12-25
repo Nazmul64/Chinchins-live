@@ -627,33 +627,40 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
         children: [
           _buildShieldBadge(rank, rankMedalUrl),
           const SizedBox(width: 10),
-          // Circular Avatar + Optional Animated Video / Image Frame Overlay
+          // Circular Avatar + Optional Animated Video / Image Frame Wrapping AROUND the Outside
           SizedBox(
-            width: 66,
-            height: 66,
+            width: 72,
+            height: 72,
             child: Stack(
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
                 Container(
-                  width: 50,
-                  height: 50,
+                  width: isVideoFrame ? 42 : 52,
+                  height: isVideoFrame ? 42 : 52,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.8),
+                    border: isVideoFrame
+                        ? null
+                        : Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.8),
                     color: const Color(0xFF5B21B6),
                   ),
                   child: ClipOval(
                     child: avatar.isNotEmpty
-                        ? CachedImageLoader(imageUrl: avatar, width: 50, height: 50, fit: BoxFit.cover)
-                        : const Icon(Icons.person_rounded, color: Color(0xFFD8B4FE), size: 30),
+                        ? CachedImageLoader(
+                            imageUrl: avatar,
+                            width: isVideoFrame ? 42 : 52,
+                            height: isVideoFrame ? 42 : 52,
+                            fit: BoxFit.cover,
+                          )
+                        : const Icon(Icons.person_rounded, color: Color(0xFFD8B4FE), size: 28),
                   ),
                 ),
                 if (isVideoFrame)
-                  buildAnimatedVideoFrameOverlay(normalizedFrameUrl, size: 74)
+                  buildAnimatedVideoFrameOverlay(normalizedFrameUrl, size: 78, scale: 1.35)
                 else if (normalizedFrameUrl.isNotEmpty)
                   IgnorePointer(
-                    child: CachedImageLoader(imageUrl: normalizedFrameUrl, width: 66, height: 66, fit: BoxFit.contain),
+                    child: CachedImageLoader(imageUrl: normalizedFrameUrl, width: 70, height: 70, fit: BoxFit.contain),
                   ),
               ],
             ),

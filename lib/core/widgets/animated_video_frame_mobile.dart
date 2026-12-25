@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-/// Mobile (Android/iOS) animated MP4 avatar frame overlay with CSS screen blend mode.
-Widget buildAnimatedVideoFrameOverlay(String videoUrl, {double size = 76}) {
-  return _MobileVideoFrameOverlay(videoUrl: videoUrl, size: size);
+/// Mobile (Android/iOS) animated MP4/WebM avatar frame overlay.
+Widget buildAnimatedVideoFrameOverlay(String videoUrl, {double size = 76, double scale = 1.45}) {
+  return _MobileVideoFrameOverlay(videoUrl: videoUrl, size: size, scale: scale);
 }
 
 class _MobileVideoFrameOverlay extends StatefulWidget {
   final String videoUrl;
   final double size;
-  const _MobileVideoFrameOverlay({required this.videoUrl, required this.size});
+  final double scale;
+  const _MobileVideoFrameOverlay({required this.videoUrl, required this.size, required this.scale});
 
   @override
   State<_MobileVideoFrameOverlay> createState() => _MobileVideoFrameOverlayState();
@@ -30,7 +31,7 @@ class _MobileVideoFrameOverlayState extends State<_MobileVideoFrameOverlay> {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-  video { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: $blendMode; background: transparent; pointer-events: none; }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scale(${widget.scale}); mix-blend-mode: $blendMode; background: transparent; pointer-events: none; }
 </style>
 </head>
 <body>
