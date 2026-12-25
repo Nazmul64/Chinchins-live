@@ -506,7 +506,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
             AppLogger.call('AgoraJoinSuccess', '✅ Local user UID ${connection.localUid} joined channel "${connection.channelId}" in ${elapsed}ms');
             // Re-ensure speakerphone & local/remote audio are unmuted after joining
             _engine?.enableLocalAudio(true);
-            _engine?.muteLocalAudioStream(_isMuted);
+            _engine?.muteLocalAudioStream(_isAudioMuted);
             _engine?.muteAllRemoteAudioStreams(false);
             _engine?.setEnableSpeakerphone(true);
             if (mounted) {
@@ -526,7 +526,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
               CallSoundManager.stopRingtone().then((_) {
                 // Re-claim Android audio focus & unmute after ringtone stops
                 _engine?.enableLocalAudio(true);
-                _engine?.muteLocalAudioStream(_isMuted);
+                _engine?.muteLocalAudioStream(_isAudioMuted);
                 _engine?.muteAllRemoteAudioStreams(false);
                 _engine?.setEnableSpeakerphone(true);
               });
