@@ -26,6 +26,7 @@ class CallkitService {
 
     if (_isListenerInitialized) return;
     _isListenerInitialized = true;
+    if (kIsWeb) return;
 
     try {
       FlutterCallkitIncoming.onEvent.listen((dynamic event) {

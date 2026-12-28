@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// Mobile (Android/iOS) inline HTML5 video player using already-bundled webview_flutter.
+/// Auto-plays with sound enabled automatically.
 Widget buildShortVideoPlayer(String videoUrl) {
   return _MobileShortVideoPlayer(videoUrl: videoUrl);
 }
@@ -32,13 +33,35 @@ class _MobileShortVideoPlayerState extends State<_MobileShortVideoPlayer> {
 </style>
 </head>
 <body>
-  <video id="v" src="$safeUrl" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>
+  <video id="v" src="$safeUrl" autoplay loop playsinline webkit-playsinline preload="auto"></video>
   <script>
     const v = document.getElementById('v');
-    function go() { v.play().catch(() => {}); }
+    function go() {
+      v.muted = false;
+      v.volume = 1.0;
+      const p = v.play();
+      if (p && p.catch) {
+        p.catch(() => {
+          v.muted = true;
+          v.play().catch(() => {});
+          const unlock = () => {
+            v.muted = false;
+            v.volume = 1.0;
+            v.play().catch(() => {});
+            document.removeEventListener('touchstart', unlock);
+            document.removeEventListener('click', unlock);
+          };
+          document.addEventListener('touchstart', unlock, { once: true });
+          document.addEventListener('click', unlock, { once: true });
+        });
+      }
+    }
     v.addEventListener('canplay', go);
     window.addEventListener('load', go);
-    v.addEventListener('click', () => { v.muted = !v.muted; if (v.paused) go(); });
+    v.addEventListener('click', () => {
+      if (v.muted) { v.muted = false; v.volume = 1.0; }
+      if (v.paused) go(); else v.pause();
+    });
     setTimeout(go, 150);
   </script>
 </body>

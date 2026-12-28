@@ -46,6 +46,8 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
   // Tags & Languages
   List<String> _selectedTags = ['late night fun', 'fun show baby', 'sexy body'];
   List<String> _selectedLanguages = ['English', 'Spanish'];
+  List<Map<String, dynamic>> _relationshipGoals = [];
+  int? _selectedRelationshipGoalId;
   final List<String> _presetTags = [
     'late night fun',
     'fun show baby',
@@ -138,11 +140,14 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
       _avatarUrl = profile.avatarUrl;
       _coverUrl = profile.coverPhotoUrl;
       _galleryUrls = List<String>.from(profile.galleryUrls);
+      _selectedRelationshipGoalId = profile.relationshipGoalId;
     } else {
       _ageController.text = '22';
       _videoCallRateController.text = '1800';
       _introController.text = 'Hello! Welcome to my live profile ❤️';
     }
+
+    _relationshipGoals = await ProfileApiService.getRelationshipGoals();
 
     if (mounted) {
       setState(() => _isLoading = false);
@@ -742,6 +747,7 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
       languages: _selectedLanguages,
       tags: _selectedTags,
       isActive: _isOnline,
+      relationshipGoalId: _selectedRelationshipGoalId,
     );
 
     if (!mounted) return;
@@ -1431,6 +1437,80 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
             ),
 
             const SizedBox(height: 18),
+
+            // Relationship Goal Section
+            if (_relationshipGoals.isNotEmpty) ...[
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.favorite_rounded, color: AppColors.neonPink, size: 16),
+                      SizedBox(width: 6),
+                      Text(
+                        'Relationship Goal',
+                        style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Column(
+                    children: _relationshipGoals.map((goal) {
+                      final gid = int.tryParse('${goal['id']}') ?? 0;
+                      final isSelected = _selectedRelationshipGoalId == gid;
+                      return GestureDetector(
+                        onTap: () => setState(() => _selectedRelationshipGoalId = isSelected ? null : gid),
+                        child: Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            gradient: isSelected ? AppColors.primaryGradient : null,
+                            color: isSelected ? null : AppColors.cardDark,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isSelected ? Colors.transparent : AppColors.cardBorder,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Text('${goal['icon'] ?? '❤️'}', style: const TextStyle(fontSize: 20)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${goal['title'] ?? ''}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if ((goal['description']?.toString() ?? '').isNotEmpty)
+                                      Text(
+                                        goal['description'].toString(),
+                                        style: TextStyle(
+                                          color: isSelected ? Colors.white.withValues(alpha: 0.9) : AppColors.textMuted,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (isSelected)
+                                const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+            ],
 
             // Interest Tags Section
             Column(

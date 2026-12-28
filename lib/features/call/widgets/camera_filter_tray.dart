@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/feature_permission_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../beauty_camera/presentation/beauty_control_panel.dart';
 import '../services/beauty_filter_engine.dart';
 
 class CameraFilterTray extends StatefulWidget {
@@ -24,15 +25,10 @@ class CameraFilterTray extends StatefulWidget {
       return;
     }
     FeaturePermissionService.instance.fetchProtectedFilterCatalog();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => CameraFilterTray(
-        currentFilter: currentFilter,
-        onFilterSelected: onFilterSelected,
-        onClose: () => Navigator.pop(ctx),
-      ),
+    BeautyControlPanel.show(
+      context,
+      currentFilter: currentFilter,
+      onFilterSelected: onFilterSelected,
     );
   }
 

@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../widgets/short_video_player_mobile.dart'
     if (dart.library.html) '../widgets/short_video_player_web.dart';
+import 'user_social_posts_screen.dart';
 
 class _FbReaction {
   final String key;
@@ -48,6 +49,7 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   bool _loading = true;
   bool _uploading = false;
   int? _openReactionPickerPostId;
+  final Set<int> _savedPostIds = {};
 
   @override
   void initState() {
@@ -437,6 +439,31 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     }
   }
 
+  Future<void> _openUserPostsProfile(Map user) async {
+    final userId = int.tryParse('${user['id']}') ?? 0;
+    if (userId <= 0) return;
+    final userName = user['display_name']?.toString() ?? user['name']?.toString() ?? 'User';
+    final avatarUrl = user['avatar_url']?.toString() ?? '';
+    final country = user['country']?.toString() ?? 'Bangladesh';
+    final flag = user['country_flag']?.toString() ?? '🇧🇩';
+
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => UserSocialPostsScreen(
+          userId: userId,
+          userName: userName,
+          avatarUrl: avatarUrl,
+          country: country,
+          countryFlag: flag,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      _loadFeeds();
+    }
+  }
+
   Future<void> _handleShare(Map<String, dynamic> post) async {
     final postId = int.tryParse('${post['id']}') ?? 0;
     if (postId <= 0) return;
@@ -482,36 +509,53 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
     final body = Column(
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          color: const Color(0xFF0E0A1D),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: const BoxDecoration(
+            color: Color(0xFF220F37),
+            border: Border(bottom: BorderSide(color: Colors.white10, width: 0.6)),
+          ),
           child: Row(
             children: [
-              Expanded(
+              // Sleek "Video | Feed" Tabs (matching reference UI)
+              SizedBox(
+                width: 170,
                 child: TabBar(
                   controller: _tabController,
-                  indicatorColor: AppColors.neonPink,
+                  indicatorColor: const Color(0xFFA855F7),
+                  indicatorWeight: 3,
+                  indicatorSize: TabBarIndicatorSize.label,
                   labelColor: Colors.white,
                   unselectedLabelColor: Colors.white54,
+                  labelStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  unselectedLabelStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500),
                   dividerColor: Colors.transparent,
-                  tabs: [
-                    Tab(text: '🖼️ Posts (${_posts.length})'),
-                    Tab(text: '🎬 Shorts (${_shorts.length})'),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+                  tabs: const [
+                    Tab(text: 'Feed'),
+                    Tab(text: 'Video'),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                onPressed: _uploading ? null : () => _openCreateDialog(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.neonPink,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              const Spacer(),
+              // Neon Purple Outlined "+" Upload Button
+              InkWell(
+                onTap: _uploading ? null : () => _openCreateDialog(),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFD946EF), width: 2),
+                    color: const Color(0xFFD946EF).withValues(alpha: 0.12),
+                  ),
+                  child: _uploading
+                      ? const Padding(
+                          padding: EdgeInsets.all(7),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD946EF)),
+                        )
+                      : const Icon(Icons.add_rounded, color: Color(0xFFD946EF), size: 22),
                 ),
-                icon: _uploading
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.add_circle_outline_rounded, size: 17),
-                label: const Text('Post', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
               ),
             ],
           ),
@@ -591,34 +635,42 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                   padding: const EdgeInsets.fromLTRB(12, 12, 6, 10),
                   child: Row(
                     children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.neonPink.withValues(alpha: 0.7), width: 1.5),
-                        ),
-                        child: ClipOval(
-                          child: avatarUrl.isNotEmpty
-                              ? CachedImageLoader(imageUrl: avatarUrl, width: 44, height: 44, fit: BoxFit.cover)
-                              : Container(color: const Color(0xFF3B1D73), child: const Icon(Icons.person, color: Colors.white70)),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(userName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Text(flag, style: const TextStyle(fontSize: 13)),
-                                const SizedBox(width: 5),
-                                Text(country, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                          ],
+                        child: GestureDetector(
+                          onTap: () => _openUserPostsProfile(user),
+                          behavior: HitTestBehavior.opaque,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppColors.neonPink.withValues(alpha: 0.7), width: 1.5),
+                                ),
+                                child: ClipOval(
+                                  child: CachedImageLoader(imageUrl: avatarUrl, width: 44, height: 44, fit: BoxFit.cover),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(userName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      children: [
+                                        Text(flag, style: const TextStyle(fontSize: 13)),
+                                        const SizedBox(width: 5),
+                                        Text(country, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       if (isOwner)
@@ -831,28 +883,44 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                   bottom: 110,
                   child: _buildReactionPickerBar(short),
                 ),
-              // Right-side TikTok action bar
+              // Right-side TikTok action bar (Avatar, Heart, Comment, Save, Share, More, Music Disc)
               Positioned(
                 right: 12,
-                bottom: 28,
+                bottom: 20,
                 child: Column(
                   children: [
-                    ClipOval(
-                      child: CachedImageLoader(
-                        imageUrl: user['avatar_url']?.toString() ?? '',
+                    GestureDetector(
+                      onTap: () => _openUserPostsProfile(user),
+                      child: Container(
                         width: 46,
                         height: 46,
-                        fit: BoxFit.cover,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: ClipOval(
+                          child: CachedImageLoader(
+                            imageUrl: user['avatar_url']?.toString() ?? '',
+                            width: 44,
+                            height: 44,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),
                     GestureDetector(
-                      onTap: () => setState(() {
+                      onTap: () => _handleReaction(short, 'love', forceSet: activeReaction == null),
+                      onLongPress: () => setState(() {
                         _openReactionPickerPostId = _openReactionPickerPostId == postId ? null : postId;
                       }),
                       child: Column(
                         children: [
-                          Text(activeReaction?.emoji ?? '❤️', style: const TextStyle(fontSize: 30)),
+                          Icon(
+                            activeReaction != null ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: activeReaction != null ? const Color(0xFFF43F5E) : Colors.white,
+                            size: 32,
+                          ),
                           const SizedBox(height: 2),
                           Text('${short['likes_count'] ?? 0}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                         ],
@@ -860,68 +928,157 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
                     ),
                     const SizedBox(height: 16),
                     _tiktokAction(
-                      icon: Icons.chat_bubble_rounded,
+                      icon: Icons.chat_bubble_outline_rounded,
                       color: Colors.white,
                       label: '${short['comments_count'] ?? 0}',
                       onTap: () => _openCommentsSheet(short),
                     ),
                     const SizedBox(height: 16),
                     _tiktokAction(
-                      icon: Icons.share_rounded,
-                      color: Colors.white,
-                      label: '${short['shares_count'] ?? 0}',
-                      onTap: () => _handleShare(short),
+                      icon: _savedPostIds.contains(postId) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      color: _savedPostIds.contains(postId) ? const Color(0xFFFACC15) : Colors.white,
+                      label: 'Save',
+                      onTap: () {
+                        setState(() {
+                          if (_savedPostIds.contains(postId)) {
+                            _savedPostIds.remove(postId);
+                          } else {
+                            _savedPostIds.add(postId);
+                          }
+                        });
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(_savedPostIds.contains(postId) ? 'Saved to favorites!' : 'Removed from saved'),
+                            duration: const Duration(seconds: 1),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 16),
-                    if (isOwner) ...[
-                      _tiktokAction(
-                        icon: Icons.edit_rounded,
-                        color: Colors.amberAccent,
-                        label: 'Edit',
-                        onTap: () => _editOwnPost(short),
+                    _tiktokAction(
+                      icon: Icons.reply_rounded,
+                      color: Colors.white,
+                      label: 'Share',
+                      onTap: () => _handleShare(short),
+                    ),
+                    const SizedBox(height: 14),
+                    GestureDetector(
+                      onTap: () {
+                        showModalBottomSheet(
+                          context: context,
+                          backgroundColor: const Color(0xFF1A0F2E),
+                          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                          builder: (ctx) => SafeArea(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isOwner) ...[
+                                  ListTile(
+                                    leading: const Icon(Icons.edit_rounded, color: Colors.amberAccent),
+                                    title: const Text('Edit Caption', style: TextStyle(color: Colors.white)),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      _editOwnPost(short);
+                                    },
+                                  ),
+                                  ListTile(
+                                    leading: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                                    title: const Text('Delete Video', style: TextStyle(color: Colors.redAccent)),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      _deleteOwnPost(short);
+                                    },
+                                  ),
+                                ] else
+                                  ListTile(
+                                    leading: const Icon(Icons.flag_outlined, color: Colors.white70),
+                                    title: const Text('Report Video', style: TextStyle(color: Colors.white)),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      _showReportReasonPicker(
+                                        reportType: 'short',
+                                        targetId: postId,
+                                        reportedUserId: int.tryParse('${user['id']}'),
+                                        preview: short['caption']?.toString(),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Icon(Icons.more_horiz_rounded, color: Colors.white, size: 28),
+                    ),
+                    const SizedBox(height: 16),
+                    // Music Disc Icon
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF1F1635),
+                        border: Border.all(color: Colors.white30, width: 2),
                       ),
-                      const SizedBox(height: 14),
-                      _tiktokAction(
-                        icon: Icons.delete_outline_rounded,
-                        color: Colors.redAccent,
-                        label: 'Delete',
-                        onTap: () => _deleteOwnPost(short),
-                      ),
-                    ] else
-                      _tiktokAction(
-                        icon: Icons.flag_outlined,
-                        color: Colors.white70,
-                        label: 'Report',
-                        onTap: () => _showReportReasonPicker(
-                          reportType: 'short',
-                          targetId: postId,
-                          reportedUserId: int.tryParse('${user['id']}'),
-                          preview: short['caption']?.toString(),
-                        ),
-                      ),
+                      child: const Icon(Icons.music_note_rounded, color: Colors.white, size: 20),
+                    ),
                   ],
                 ),
               ),
-              // Bottom-left Creator Name, Country & Caption
+              // Bottom-left @Username, Caption & Purple #Hashtags
               Positioned(
                 left: 16,
                 right: 84,
-                bottom: 24,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${user['display_name'] ?? user['name'] ?? 'Creator'} · ${user['country_flag'] ?? '🇧🇩'} ${user['country'] ?? 'Bangladesh'}',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      short['caption']?.toString() ?? 'Short Video',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                  ],
+                bottom: 22,
+                child: Builder(
+                  builder: (_) {
+                    final rawCaption = short['caption']?.toString().trim() ?? '';
+                    final words = rawCaption.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+                    final hashtags = words.where((w) => w.startsWith('#')).toList();
+                    final plainWords = words.where((w) => !w.startsWith('#')).toList();
+                    final captionBody = plainWords.join(' ');
+                    final hashtagLine = hashtags.isNotEmpty ? hashtags.join(' ') : '#fyp';
+                    final handle = '@${user['display_name'] ?? user['name'] ?? 'Creator'}';
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          onTap: () => _openUserPostsProfile(user),
+                          behavior: HitTestBehavior.opaque,
+                          child: Text(
+                            handle,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                            ),
+                          ),
+                        ),
+                        if (captionBody.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            captionBody,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        Text(
+                          hashtagLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFA855F7),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

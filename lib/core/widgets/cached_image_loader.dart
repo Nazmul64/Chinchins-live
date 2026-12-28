@@ -191,24 +191,18 @@ class CachedImageLoader extends StatelessWidget {
   }
 
   Widget _buildErrorWidget() {
-    final isLargePhoto = width != null && width! > 80;
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
+        color: const Color(0xFF1A162B),
         borderRadius: borderRadius,
-        gradient: const LinearGradient(
-          colors: [Color(0xFF2E1A47), Color(0xFF1B112C)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
       ),
-      child: Center(
-        child: Icon(
-          isLargePhoto ? Icons.photo_size_select_actual_outlined : Icons.person_rounded,
-          color: const Color(0xFFCE93D8),
-          size: isLargePhoto ? 32 : 24,
-        ),
+      child: Image.asset(
+        'assets/images/default_avatar.png',
+        width: width,
+        height: height,
+        fit: fit,
       ),
     );
   }

@@ -4,7 +4,9 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 
 /// Steady TikTok-style Autoplay HTML5 <video> player for Flutter Web Reels/Shorts.
-/// Uses StatefulWidget so parent rebuilds NEVER reset or pause playback.
+/// Attempts unmuted autoplay with sound automatically; if the browser blocks
+/// unmuted autoplay before a user gesture, falls back to muted playback and
+/// automatically unmutes on the first interaction anywhere on the page.
 Widget buildShortVideoPlayer(String videoUrl) {
   return _SteadyWebShortVideo(
     key: ValueKey('short_vid_${videoUrl.hashCode}'),
@@ -23,6 +25,8 @@ class _SteadyWebShortVideo extends StatefulWidget {
 class _SteadyWebShortVideoState extends State<_SteadyWebShortVideo> {
   static int _counter = 0;
   late String _viewType;
+  html.VideoElement? _video;
+  dynamic _unlockListener;
 
   @override
   void initState() {
@@ -34,7 +38,24 @@ class _SteadyWebShortVideoState extends State<_SteadyWebShortVideo> {
   void didUpdateWidget(covariant _SteadyWebShortVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoUrl != widget.videoUrl) {
+      _cleanupUnlock();
       _register();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cleanupUnlock();
+    try {
+      _video?.pause();
+    } catch (_) {}
+    super.dispose();
+  }
+
+  void _cleanupUnlock() {
+    if (_unlockListener != null) {
+      html.document.removeEventListener('pointerdown', _unlockListener);
+      _unlockListener = null;
     }
   }
 
@@ -46,10 +67,10 @@ class _SteadyWebShortVideoState extends State<_SteadyWebShortVideo> {
         ..autoplay = true
         ..loop = true
         ..controls = false
-        ..muted = true
+        ..muted = false
+        ..volume = 1.0
         ..preload = 'auto'
         ..setAttribute('autoplay', '')
-        ..setAttribute('muted', '')
         ..setAttribute('loop', '')
         ..setAttribute('playsinline', '')
         ..setAttribute('webkit-playsinline', '')
@@ -59,19 +80,49 @@ class _SteadyWebShortVideoState extends State<_SteadyWebShortVideo> {
         ..style.backgroundColor = '#000000'
         ..style.cursor = 'pointer';
 
-      void tryPlay() {
+      _video = video;
+
+      Future<void> tryPlayWithSound() async {
         try {
-          video.play();
-        } catch (_) {}
+          video.muted = false;
+          video.volume = 1.0;
+          await video.play();
+          _cleanupUnlock();
+        } catch (_) {
+          // Browser blocked unmuted autoplay before gesture: start muted immediately
+          // and auto-unmute on the very first pointerdown anywhere.
+          try {
+            video.muted = true;
+            await video.play();
+          } catch (_) {}
+          if (_unlockListener == null) {
+            _unlockListener = (html.Event _) {
+              try {
+                video.muted = false;
+                video.volume = 1.0;
+                if (video.paused) video.play();
+              } catch (_) {}
+              _cleanupUnlock();
+            };
+            html.document.addEventListener('pointerdown', _unlockListener);
+          }
+        }
       }
 
-      video.onLoadedData.listen((_) => tryPlay());
-      video.onCanPlay.listen((_) => tryPlay());
+      video.onLoadedData.listen((_) => tryPlayWithSound());
+      video.onCanPlay.listen((_) => tryPlayWithSound());
       video.onClick.listen((_) {
-        video.muted = !video.muted;
-        if (video.paused) tryPlay();
+        if (video.muted) {
+          video.muted = false;
+          video.volume = 1.0;
+        }
+        if (video.paused) {
+          tryPlayWithSound();
+        } else {
+          video.pause();
+        }
       });
-      Future.delayed(const Duration(milliseconds: 120), tryPlay);
+      Future.delayed(const Duration(milliseconds: 120), tryPlayWithSound);
 
       return video;
     });

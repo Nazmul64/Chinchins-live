@@ -633,8 +633,10 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
         profile: AudioProfileType.audioProfileDefault,
         scenario: AudioScenarioType.audioScenarioDefault,
       );
-      await _engine!.setDefaultAudioRouteToSpeakerphone(true);
-      await _engine!.setEnableSpeakerphone(true);
+      try {
+        await _engine!.setDefaultAudioRouteToSpeakerphone(true);
+        await _engine!.setEnableSpeakerphone(true);
+      } catch (_) {}
       await _engine!.muteLocalAudioStream(false);
       await _engine!.muteAllRemoteAudioStreams(false);
       await _engine!.adjustRecordingSignalVolume(120);
@@ -1451,13 +1453,25 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        // Mute Mic Toggle
+                        // Mute / Unmute Mic Toggle
                         _buildCircleButton(
                           icon: _isAudioMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                           color: _isAudioMuted ? Colors.redAccent : Colors.white24,
-                          onTap: () {
-                            setState(() => _isAudioMuted = !_isAudioMuted);
-                            _engine?.muteLocalAudioStream(_isAudioMuted);
+                          onTap: () async {
+                            final nextMuted = !_isAudioMuted;
+                            setState(() => _isAudioMuted = nextMuted);
+                            try {
+                              await _engine?.muteLocalAudioStream(nextMuted);
+                            } catch (_) {}
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).clearSnackBars();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(nextMuted ? '🔇 Microphone muted' : '🎙️ Microphone unmuted'),
+                                duration: const Duration(seconds: 1),
+                                backgroundColor: nextMuted ? Colors.redAccent : const Color(0xFF10B981),
+                              ),
+                            );
                           },
                         ),
 

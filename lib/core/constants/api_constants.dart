@@ -1,19 +1,18 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 class ApiConstants {
-  // Automatically uses Local Laravel (127.0.0.1:8000) when testing in Chrome Web,
-  // and Live Production Hosting (https://chinchins.live) on Android/iOS builds!
-  static const bool isLocalMode = kIsWeb;
+  // Local Mode active: Chrome uses 127.0.0.1:8000, Android phone uses PC LAN IP 192.168.0.101:8000
+  static const bool isLocalMode = true;
 
-  static const String liveDomain = isLocalMode
+  static const String liveDomain = kIsWeb
       ? 'http://127.0.0.1:8000'
-      : 'https://chinchins.live';
+      : 'http://192.168.0.101:8000';
   static const String baseUrl = '$liveDomain/api';
 
   // WebSocket / Reverb Config
-  static const String reverbHost = isLocalMode ? '127.0.0.1' : 'chinchins.live';
-  static const int reverbPort = isLocalMode ? 8080 : 443;
-  static const String reverbScheme = isLocalMode ? 'http' : 'https';
+  static const String reverbHost = kIsWeb ? '127.0.0.1' : '192.168.0.101';
+  static const int reverbPort = 8080;
+  static const String reverbScheme = 'http';
   static const String reverbKey = 'chinchins-key';
 
   // Auth endpoints

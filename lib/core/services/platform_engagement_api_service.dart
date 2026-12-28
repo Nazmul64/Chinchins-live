@@ -87,9 +87,10 @@ class PlatformEngagementApiService {
 
   /* ==================== SOCIAL MEDIA: POSTS & SHORTS ==================== */
 
-  static Future<List<Map<String, dynamic>>> getSocialFeed({required String type}) async {
+  static Future<List<Map<String, dynamic>>> getSocialFeed({required String type, int? userId}) async {
     try {
-      final url = type == 'short' ? ApiConstants.socialShorts : ApiConstants.socialPosts;
+      final base = type == 'short' ? ApiConstants.socialShorts : ApiConstants.socialPosts;
+      final url = userId != null && userId > 0 ? '$base?user_id=$userId' : base;
       final res = await http.get(Uri.parse(url), headers: await _headers()).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);

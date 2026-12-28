@@ -43,6 +43,10 @@ class ModelProfile {
   final bool isLive;
   final dynamic activeLiveStreamId;
   final String? liveChannelName;
+  final int? relationshipGoalId;
+  final String? relationshipGoalIcon;
+  final String? relationshipGoalTitle;
+  final String? relationshipGoalDescription;
 
   const ModelProfile({
     required this.id,
@@ -88,6 +92,10 @@ class ModelProfile {
     this.isLive = false,
     this.activeLiveStreamId,
     this.liveChannelName,
+    this.relationshipGoalId,
+    this.relationshipGoalIcon,
+    this.relationshipGoalTitle,
+    this.relationshipGoalDescription,
   });
 
   ModelProfile copyWith({
@@ -342,18 +350,15 @@ class ModelProfile {
         json['name'] ??
         'User';
 
-    // Avatar URL
+    // Avatar URL (keep empty when missing so CachedImageLoader displays assets/images/default_avatar.png)
     final rawAvatar = json['avatar_url'] ?? json['avatar'] ?? json['profile_picture'] ?? json['photo'];
     String avatar = normalizeImg(rawAvatar);
     if (avatar.isEmpty && parsedGallery.isNotEmpty) {
       avatar = parsedGallery.first;
     }
-    if (avatar.isEmpty) {
-      avatar = 'https://chinchins.live/uploads/app/logo.png';
-    }
 
     // Default fallback gallery if empty
-    if (parsedGallery.isEmpty) {
+    if (parsedGallery.isEmpty && avatar.isNotEmpty) {
       parsedGallery.add(avatar);
     }
 
@@ -476,6 +481,12 @@ class ModelProfile {
           json['live_channel_name']?.toString() ??
           json['channel_name']?.toString() ??
           json['active_live']?['channel_name']?.toString(),
+      relationshipGoalId: json['relationship_goal_id'] is int
+          ? json['relationship_goal_id'] as int
+          : int.tryParse('${json['relationship_goal_id'] ?? (json['relationship_goal'] is Map ? json['relationship_goal']['id'] : '')}'),
+      relationshipGoalIcon: json['relationship_goal'] is Map ? json['relationship_goal']['icon']?.toString() : null,
+      relationshipGoalTitle: json['relationship_goal'] is Map ? json['relationship_goal']['title']?.toString() : null,
+      relationshipGoalDescription: json['relationship_goal'] is Map ? json['relationship_goal']['description']?.toString() : null,
     );
   }
 
@@ -515,6 +526,14 @@ class ModelProfile {
       'like_me': likeMeCount,
       'coins': coins,
       'beans': beans,
+      if (relationshipGoalId != null) 'relationship_goal_id': relationshipGoalId,
+      if (relationshipGoalTitle != null)
+        'relationship_goal': {
+          'id': relationshipGoalId,
+          'icon': relationshipGoalIcon ?? '❤️',
+          'title': relationshipGoalTitle,
+          'description': relationshipGoalDescription ?? '',
+        },
     };
   }
 }

@@ -36,6 +36,7 @@ import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../cohost/widgets/cohost_vs_animation_overlay.dart';
 import '../../games/widgets/live_room_game_sheet.dart';
+import '../widgets/live_room_discovery_sheets.dart';
 import 'video_call_screen.dart';
 
 /// Auto-hiding Animated VS Overlay when Co-Host / PK connects (2 seconds glowing VS badge)
@@ -132,8 +133,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   FilterPreset _currentFilter = BeautyFilterEngine.presets[0]; // Default Original (Admin-gated)
   bool _isFollowing = false;
-  int _viewerCount = 1;
-  int _likeCount = 120;
+  int _viewerCount = 0;
+  int _likeCount = 0;
   int _diamondsEarned = 0;
   int _roseComboCount = 0;
   Timer? _roseComboTimer;
@@ -152,10 +153,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   StreamSubscription? _callRejectedSub;
 
   // PK Battle State
-  int _hostPkScore = 1450;
-  int _challengerPkScore = 980;
+  int _hostPkScore = 0;
+  int _challengerPkScore = 0;
   int _pkSecondsRemaining = 180;
   Timer? _pkBattleTimer;
+
+  // Live Session Elapsed Duration Timer (HH:MM:SS e.g. 00:45:26)
+  int _liveElapsedSeconds = 0;
+  Timer? _liveSessionTimer;
+  List<String> _topViewerAvatars = [];
   
   // LiveKit RTC State
   Room? _liveKitRoom;
@@ -209,7 +215,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     } catch (_) {}
     _activeLiveId = widget.liveId;
     _activeChannelName = widget.channelName ?? 'live_${widget.host.id}_${DateTime.now().millisecondsSinceEpoch}';
+    if (widget.initialSessionData != null) {
+      final initViewers = widget.initialSessionData!['viewer_count'] ?? widget.initialSessionData!['current_viewers'];
+      if (initViewers != null) {
+        _viewerCount = int.tryParse('$initViewers') ?? 0;
+      }
+      final initLikes = widget.initialSessionData!['likes_count'];
+      if (initLikes != null) {
+        _likeCount = int.tryParse('$initLikes') ?? 0;
+      }
+      final initDiamonds = widget.initialSessionData!['total_diamonds_earned'] ?? widget.initialSessionData!['session_diamonds'];
+      if (initDiamonds != null) {
+        _diamondsEarned = int.tryParse('$initDiamonds') ?? 0;
+      }
+    }
     _startPkBattleTimer();
+    _startLiveSessionTimer();
+    _fetchRealTopViewers();
 
     if (_activeSession != null &&
         (_activeSession!.liveId == widget.liveId || _activeSession!.channelName == _activeChannelName)) {
@@ -279,6 +301,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     } catch (_) {}
     _removeIncomingCallOverlay();
     _pkBattleTimer?.cancel();
+    _liveSessionTimer?.cancel();
     _privateCallStatusSub?.cancel();
     _incomingCallSub?.cancel();
     _callAcceptedSub?.cancel();
@@ -328,6 +351,74 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     _commentController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _fetchRealTopViewers() async {
+    final liveId = _activeLiveId ?? widget.liveId;
+    if (liveId == null) return;
+    try {
+      final token = await AuthApiService.getToken();
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}/live/$liveId/viewers'),
+        headers: {
+          'Accept': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200 && mounted) {
+        final decoded = jsonDecode(res.body);
+        final raw = decoded is Map
+            ? (decoded['viewers'] ?? (decoded['data'] is Map ? decoded['data']['viewers'] : decoded['data']) ?? [])
+            : [];
+        if (raw is List) {
+          final realViewers = raw.whereType<Map>().where((v) {
+            final uid = (v['id'] ?? v['user_id'])?.toString() ?? '';
+            return uid.isNotEmpty && uid != widget.host.id.toString();
+          }).toList();
+          final avatars = realViewers
+              .map((v) => (v['avatar_url'] ?? v['avatar'] ?? '').toString())
+              .take(3)
+              .toList();
+          setState(() {
+            _topViewerAvatars = avatars;
+            if (realViewers.isNotEmpty || _viewerCount == 0) {
+              _viewerCount = realViewers.length;
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _startLiveSessionTimer() {
+    _liveSessionTimer?.cancel();
+    // Initialize from backend started_at if available so timer stays synced
+    final startedRaw = widget.initialSessionData?['started_at']?.toString();
+    if (startedRaw != null && startedRaw.isNotEmpty) {
+      final parsed = DateTime.tryParse(startedRaw);
+      if (parsed != null) {
+        final diff = DateTime.now().difference(parsed).inSeconds;
+        if (diff > 0) _liveElapsedSeconds = diff;
+      }
+    }
+    _liveSessionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() => _liveElapsedSeconds++);
+      }
+    });
+  }
+
+  String _formatSessionDuration(int totalSeconds) {
+    final h = (totalSeconds ~/ 3600).toString().padLeft(2, '0');
+    final m = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  String _formatCompactMetric(int value) {
+    if (value >= 1000000) return '${(value / 1000000).toStringAsFixed(2)}m';
+    if (value >= 1000) return '${(value / 1000).toStringAsFixed(value >= 10000 ? 0 : 1)}k';
+    return '$value';
   }
 
   void _startPkBattleTimer() {
@@ -898,11 +989,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
       await _rtcEngine!.enableVideo();
       await _rtcEngine!.enableAudio();
-      await _rtcEngine!.setDefaultAudioRouteToSpeakerphone(true);
+      try {
+        await _rtcEngine!.setDefaultAudioRouteToSpeakerphone(true);
+      } catch (_) {}
       await _rtcEngine!.setClientRole(
         role: isBroadcaster ? ClientRoleType.clientRoleBroadcaster : ClientRoleType.clientRoleAudience,
       );
 
+      bool cameraReady = false;
       if (isBroadcaster) {
         await _rtcEngine!.setVideoEncoderConfiguration(
           const VideoEncoderConfiguration(
@@ -912,9 +1006,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
             orientationMode: OrientationMode.orientationModeAdaptive,
           ),
         );
-        await _rtcEngine!.startPreview();
-        if (mounted) {
-          setState(() => _isAgoraReady = true);
+        try {
+          await _rtcEngine!.startPreview();
+          cameraReady = true;
+          if (mounted) {
+            setState(() => _isAgoraReady = true);
+          }
+        } catch (camErr) {
+          debugPrint('[LiveRoomScreen] Camera preview skipped (no camera available): $camErr');
         }
       }
 
@@ -923,7 +1022,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         channelId: channelName,
         uid: uid,
         options: ChannelMediaOptions(
-          publishCameraTrack: isBroadcaster,
+          publishCameraTrack: isBroadcaster && cameraReady,
           publishMicrophoneTrack: isBroadcaster,
           autoSubscribeAudio: true,
           autoSubscribeVideo: true,
@@ -1301,6 +1400,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         final action = data['action']?.toString();
         final userObj = data['user'];
         final userName = (userObj is Map ? (userObj['display_name'] ?? userObj['name']) : null) ?? data['user_name'];
+        _fetchRealTopViewers();
 
         setState(() {
           if (count != null) {
@@ -2470,6 +2570,58 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                     ),
                   ],
                 ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _buildModalControlItem(
+                      icon: Icons.sports_esports_rounded,
+                      label: 'Games',
+                      color: const Color(0xFFEC4899),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        LiveRoomGameSheet.show(
+                          context: context,
+                          roomId: (_activeLiveId ?? widget.host.id).toString(),
+                          isHost: widget.isHost,
+                        );
+                      },
+                    ),
+                    _buildModalControlItem(
+                      icon: Icons.sentiment_satisfied_alt_rounded,
+                      label: 'Reactions',
+                      color: const Color(0xFFFFD54F),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _showLiveReactionsSheet();
+                      },
+                    ),
+                    _buildModalControlItem(
+                      icon: Icons.share_rounded,
+                      label: 'Share Live',
+                      color: const Color(0xFF38BDF8),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _shareLiveStream();
+                      },
+                    ),
+                    _buildModalControlItem(
+                      icon: Icons.flag_outlined,
+                      label: 'Report',
+                      color: const Color(0xFFFF5252),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        SafetyReportSheet.show(
+                          context,
+                          targetType: 'live_room',
+                          targetId: int.tryParse(widget.liveId?.toString() ?? ''),
+                          reportedUserId: int.tryParse(widget.host.id),
+                          targetLabel: widget.host.name,
+                        );
+                      },
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
               ],
             ),
@@ -2554,7 +2706,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
               // 6.1. Quick Comment Chips (matching screenshot)
               _buildQuickCommentChips(),
 
-              // 7. Bottom Floating Action Bar: Message + Grid/New + Gift + Follow + Red Video Call
+              // 6.2. Bottom-Right Floating Live Session Timer Card (00:45:26)
+              _buildFloatingSessionTimerCard(),
+
+              // 7. Bottom Floating Action Bar: Chat + Grid/NEW + Gift + Heart Follow + Red Video Call
               _buildBottomBar(),
             ],
           ),
@@ -2563,41 +2718,59 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     );
   }
 
-  /// Top Floating Bar matching Screenshot 2 (100% responsive across all screens)
+  /// Top Floating Header & Sub-Header matching Screenshots 1-5 pixel-for-pixel
   Widget _buildTopFloatingHeader() {
+    final isPremiumHost = widget.host.isVerified || widget.host.level >= 5;
+    final metricValue = _diamondsEarned > 0 ? _diamondsEarned : _likeCount;
+    final viewerAvatarList = _topViewerAvatars;
+
     return Positioned(
-      top: 6,
-      left: 8,
-      right: 8,
+      top: 4,
+      left: 10,
+      right: 10,
       child: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // ROW 1: Host Profile Pill (Avatar + Name + Premium/LV + Heart Button) | Viewer Avatars + Count + X
             Row(
               children: [
-                // 1. Host Profile Capsule (Flexible to avoid overflowing right side buttons)
+                // 1. Host Profile Pill
                 Flexible(
-                  child: GestureDetector(
-                    onTap: () => InCallProfileSheet.show(context, model: widget.host),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: Colors.white24, width: 0.8),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(4, 3, 5, 3),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.black.withValues(alpha: 0.52),
+                          const Color(0xFF2D1645).withValues(alpha: 0.62),
+                        ],
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Host Avatar with Pink/Crimson Ring
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: isPremiumHost
+                            ? const Color(0xFFD946EF).withValues(alpha: 0.55)
+                            : Colors.white24,
+                        width: 1.0,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Host Avatar (tapping opens profile sheet)
+                        GestureDetector(
+                          onTap: () => InCallProfileSheet.show(context, model: widget.host),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            padding: const EdgeInsets.all(1.5),
+                            decoration: const BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFFFF1744), width: 1.5),
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFFF6EC7), Color(0xFFFFD54F)],
+                              ),
                             ),
                             child: ClipOval(
                               child: CachedImageLoader(
@@ -2606,227 +2779,377 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                               ),
                             ),
                           ),
-                          const SizedBox(width: 5),
-                          Flexible(
+                        ),
+                        const SizedBox(width: 7),
+                        // Username + Premium / LV Badge
+                        Flexible(
+                          child: GestureDetector(
+                            onTap: () => InCallProfileSheet.show(context, model: widget.host),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 90),
-                                        child: Text(
-                                          widget.host.name,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 3),
-                                    // Host Level Capsule
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.8),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(colors: [Color(0xFF7C4DFF), Color(0xFF651FFF)]),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        'Lv.${widget.host.level > 0 ? widget.host.level : 1}',
-                                        style: const TextStyle(color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.bold),
-                                      ),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 105),
+                                  child: Text(
+                                    widget.host.name,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
                                     ),
-                                    const SizedBox(width: 2),
-                                    const Icon(Icons.check_circle_rounded, color: Color(0xFFFF1744), size: 10),
-                                  ],
-                                ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.remove_red_eye_rounded, color: Colors.white70, size: 9),
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      _viewerCount > 999 ? "${(_viewerCount / 1000).toStringAsFixed(1)}K" : '$_viewerCount',
-                                      style: const TextStyle(color: Colors.white70, fontSize: 8.5),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-
-                          // Red LIVE Badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFF1744),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.circle, color: Colors.white, size: 4),
-                                SizedBox(width: 2),
-                                Text(
-                                  'LIVE',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.w900,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                const SizedBox(height: 2),
+                                if (isPremiumHost)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [Color(0xFFF59E0B), Color(0xFFEC4899)],
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.check_circle_rounded, color: Colors.white, size: 10),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'Premium',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [Color(0xFFA855F7), Color(0xFF7C3AED)],
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '💎 LV${widget.host.level > 0 ? widget.host.level : 1}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
-
-                          if (!widget.isHost) ...[
-                            const SizedBox(width: 4),
-                            GestureDetector(
-                              onTap: _toggleFollow,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  gradient: _isFollowing
-                                      ? const LinearGradient(colors: [Color(0xFF455A64), Color(0xFF37474F)])
-                                      : const LinearGradient(colors: [Color(0xFFFF1744), Color(0xFFFF007F)]),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  _isFollowing ? 'Joined' : '+ Follow',
-                                  style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold),
-                                ),
+                        ),
+                        const SizedBox(width: 8),
+                        // Circular Pink-to-Orange Heart/Favorite Button (Separate from Follow)
+                        GestureDetector(
+                          onTap: _addHeart,
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF9333EA), Color(0xFFEC4899), Color(0xFFFF7043)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
                               ),
                             ),
-                          ],
-                        ],
-                      ),
+                            child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 18),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
 
-                const SizedBox(width: 4),
+                const SizedBox(width: 8),
 
-                // 2. Right Side Controls (More Live, Viewers, 3-dots, Close)
+                // 2. Top-Right: Viewer Avatars (up to 2-3 with crowns) + Viewer Count Pill + Close X
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // "More Live >" Button matching Screenshot 3
-                    GestureDetector(
-                      onTap: () {
-                        Navigator.of(context).maybePop();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black45,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white24, width: 0.6),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'More Live',
-                              style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.bold),
+                    if (viewerAvatarList.isNotEmpty) ...[
+                      ...viewerAvatarList.take(2).toList().asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final avatar = entry.value;
+                        final ringColor = idx == 0 ? const Color(0xFFFFB300) : const Color(0xFF38BDF8);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: GestureDetector(
+                            onTap: () => LiveViewersSheet.show(
+                              context,
+                              liveId: _activeLiveId,
+                              viewerCount: _viewerCount,
                             ),
-                            Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 12),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 3),
-
-                    // Dynamic Viewer Avatars Stack (No Dummy Photos, Real-Time Connected Viewers)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.black54,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white12, width: 0.6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_viewerCount > 0) ...[
-                            _buildMiniAvatar(widget.host.avatarUrl),
-                            const SizedBox(width: 4),
-                          ],
-                          Text(
-                            _viewerCount > 999 ? "${(_viewerCount / 1000).toStringAsFixed(1)}K" : '$_viewerCount',
-                            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  padding: const EdgeInsets.all(1.5),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: ringColor, width: 1.6),
+                                  ),
+                                  child: ClipOval(
+                                    child: CachedImageLoader(imageUrl: avatar, fit: BoxFit.cover),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: -5,
+                                  right: -2,
+                                  child: Icon(Icons.workspace_premium_rounded, color: ringColor, size: 13),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 3),
-
-                    // Options Menu Button (3-dots)
-                    GestureDetector(
-                      onTap: _showMoreControlsSheet,
-                      child: Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 16),
-                      ),
-                    ),
-                    const SizedBox(width: 3),
-
-                    // Safety Report Button (In-App Child Safety Compliance)
-                    GestureDetector(
-                      onTap: () {
-                        SafetyReportSheet.show(
-                          context,
-                          targetType: 'live_room',
-                          targetId: int.tryParse(widget.liveId?.toString() ?? ''),
-                          reportedUserId: int.tryParse(widget.host.id),
-                          targetLabel: widget.host.name,
                         );
-                      },
+                      }),
+                      const SizedBox(width: 2),
+                    ],
+
+                    // Viewer Count Circle Pill (tapping opens Viewer List Sheet)
+                    GestureDetector(
+                      onTap: () => LiveViewersSheet.show(
+                        context,
+                        liveId: _activeLiveId,
+                        viewerCount: _viewerCount,
+                      ),
                       child: Container(
-                        width: 26,
-                        height: 26,
+                        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF5252).withValues(alpha: 0.75),
-                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white12, width: 0.8),
                         ),
-                        child: const Icon(Icons.flag_outlined, color: Colors.white, size: 15),
+                        child: Center(
+                          child: Text(
+                            _formatCompactMetric(_viewerCount),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 8),
 
-                    // Close Button (Always visible on all screens)
+                    // Close X Button
                     GestureDetector(
                       onTap: _handleExitLive,
                       child: Container(
-                        width: 26,
-                        height: 26,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
+                          color: Colors.black.withValues(alpha: 0.36),
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white24, width: 0.8),
                         ),
-                        child: const Icon(Icons.close_rounded, color: Colors.white, size: 16),
+                        child: const Icon(Icons.close_rounded, color: Colors.white, size: 22),
                       ),
                     ),
                   ],
                 ),
               ],
             ),
+
+            const SizedBox(height: 8),
+
+            // ROW 2 (Sub-Header): Diamond/Heart Counter | Hourly Rank | More Live >
+            Row(
+              children: [
+                // Diamond / Earnings Counter Pill (e.g. 💎 38k / 🧡 1.34m)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.42),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white12, width: 0.6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _diamondsEarned > 0 ? Icons.diamond_rounded : Icons.favorite_rounded,
+                        color: const Color(0xFFFF8A50),
+                        size: 14,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _formatCompactMetric(metricValue),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+
+                // Hourly Rank Pill (tapping opens LiveHourlyRankSheet)
+                GestureDetector(
+                  onTap: () => LiveHourlyRankSheet.show(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white12, width: 0.6),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bar_chart_rounded, color: Color(0xFFFF9800), size: 15),
+                        SizedBox(width: 5),
+                        Text(
+                          'Hourly Rank',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const Spacer(),
+
+                // More Live > Pill (tapping opens MoreLiveRoomsSheet)
+                GestureDetector(
+                  onTap: () {
+                    MoreLiveRoomsSheet.show(
+                      context,
+                      currentLiveId: _activeLiveId,
+                      onSelectRoom: (newHost, newLiveId, newChannel, roomData) {
+                        Navigator.of(context).pushReplacement(
+                          MaterialPageRoute(
+                            builder: (_) => LiveRoomScreen(
+                              host: newHost,
+                              liveId: newLiveId,
+                              channelName: newChannel,
+                              title: roomData['title']?.toString(),
+                              isHost: false,
+                              initialSessionData: roomData,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white12, width: 0.6),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'More Live',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, color: Colors.white, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Floating Bottom-Right Live Session Timer Thumbnail Card (00:45:26)
+  Widget _buildFloatingSessionTimerCard() {
+    return Positioned(
+      right: 12,
+      bottom: 78,
+      child: GestureDetector(
+        onTap: () {
+          InCallGiftSheet.show(
+            context,
+            receiverId: widget.host.id,
+            receiverName: widget.host.name,
+            callSessionId: _activeLiveId,
+            streamId: _activeLiveId,
+            contextType: 'live',
+            onGiftSent: (anim) => _giftAnimKey.currentState?.playGiftAnimation(anim),
+          );
+        },
+        child: Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white30, width: 1),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 8),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CachedImageLoader(imageUrl: widget.host.avatarUrl, fit: BoxFit.cover),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.78)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 3,
+                right: 3,
+                bottom: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    _formatSessionDuration(_liveElapsedSeconds),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3299,157 +3622,79 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   }
 
   /// Bottom Floating Action Bar matching latest screenshot
+  /// Bottom Action Bar matching Screenshots 2, 3, 4 pixel-for-pixel:
+  /// `[Chat Bubble] [Grid + NEW]   [Gift] [Heart Follow] [Video Call 3420/min]`
   Widget _buildBottomBar() {
+    final callRate = widget.host.pricePerMin > 0 ? widget.host.pricePerMin : 3420;
+
     return Positioned(
-      bottom: 12,
+      bottom: 10,
       left: 12,
       right: 12,
       child: SafeArea(
         top: false,
         child: Row(
           children: [
-            // 1. Left: Chat Bubble Button
+            // 1. Live Chat Bubble Button
             GestureDetector(
               onTap: _showCommentInputDialog,
               child: Container(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.55),
+                  color: Colors.black.withValues(alpha: 0.48),
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white24, width: 0.8),
+                  border: Border.all(color: Colors.white12, width: 0.8),
                 ),
-                child: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white, size: 20),
+                child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 20),
               ),
             ),
+            const SizedBox(width: 10),
 
-            const SizedBox(width: 8),
-
-            // 1b. Dynamic Admin Reactions Picker Button
+            // 2. More Features Grid Button with Pink "NEW" Badge
             GestureDetector(
-              onTap: _showLiveReactionsSheet,
-              child: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5), width: 0.9),
-                ),
-                child: const Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFFFFD54F), size: 22),
+              onTap: _showMoreControlsSheet,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.48),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white12, width: 0.8),
+                    ),
+                    child: const Icon(Icons.grid_view_rounded, color: Colors.white, size: 22),
+                  ),
+                  Positioned(
+                    top: -6,
+                    right: -10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFFFF2E63), Color(0xFFFF4081)]),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        widget.isHost && _pendingJoinRequests.isNotEmpty
+                            ? '${_pendingJoinRequests.length}'
+                            : 'NEW',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-
-            const SizedBox(width: 8),
-
-            // 2. ✋ Hand-Raise / Join Request Button (Audience) or Join Requests Badge (Host)
-            if (!widget.isHost)
-              GestureDetector(
-                onTap: _handleAudienceHandRaiseRequest,
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: _isGuestConnected
-                        ? const Color(0xFF00E676)
-                        : _isGuestConnecting
-                            ? const Color(0xFFFF9100)
-                            : Colors.black.withValues(alpha: 0.55),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: _isGuestConnected
-                          ? const Color(0xFF69F0AE)
-                          : _isGuestConnecting
-                              ? const Color(0xFFFFD54F)
-                              : Colors.white24,
-                      width: 1,
-                    ),
-                    boxShadow: (_isGuestConnected || _isGuestConnecting)
-                        ? [
-                            BoxShadow(
-                              color: (_isGuestConnected ? const Color(0xFF00E676) : const Color(0xFFFF9100)).withValues(alpha: 0.5),
-                              blurRadius: 8,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: _isGuestConnecting
-                      ? const Center(
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                          ),
-                        )
-                      : Icon(
-                          _isGuestConnected ? Icons.videocam_rounded : Icons.front_hand_rounded,
-                          color: _isGuestConnected ? Colors.white : const Color(0xFFFFD54F),
-                          size: 20,
-                        ),
-                ),
-              )
-            else
-              GestureDetector(
-                onTap: _showHostJoinRequestsSheet,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: _pendingJoinRequests.isNotEmpty
-                            ? const Color(0xFFFF1744).withValues(alpha: 0.85)
-                            : Colors.black.withValues(alpha: 0.55),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _pendingJoinRequests.isNotEmpty ? const Color(0xFFFF5252) : Colors.white24,
-                          width: 1,
-                        ),
-                        boxShadow: _pendingJoinRequests.isNotEmpty
-                            ? [
-                                BoxShadow(
-                                  color: const Color(0xFFFF1744).withValues(alpha: 0.5),
-                                  blurRadius: 8,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: const Icon(
-                        Icons.group_add_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                    if (_pendingJoinRequests.isNotEmpty)
-                      Positioned(
-                        top: -4,
-                        right: -4,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFFF1744),
-                            shape: BoxShape.circle,
-                          ),
-                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                          child: Text(
-                            '${_pendingJoinRequests.length}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
 
             const Spacer(),
 
-            // 3. Right: Gift Box Button
+            // 3. Purple-Pink Glowing Gift Box Button
             GestureDetector(
               onTap: () {
                 InCallGiftSheet.show(
@@ -3468,100 +3713,116 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF7C4DFF), Color(0xFF00E5FF)],
+                    colors: [Color(0xFF7C4DFF), Color(0xFFEC4899)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
                   boxShadow: [
-                    BoxShadow(color: const Color(0xFF7C4DFF).withValues(alpha: 0.5), blurRadius: 8),
+                    BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.5), blurRadius: 8),
                   ],
                 ),
-                child: const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 22),
+                child: const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 23),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
 
-            // 3.5 Live Room Social Games Button (Embedded WebView Overlay — keeps LiveKit/Agora alive)
-            GestureDetector(
-              onTap: () {
-                LiveRoomGameSheet.show(
-                  context: context,
-                  roomId: (_activeLiveId ?? widget.host.id).toString(),
-                  isHost: widget.isHost,
-                );
-              },
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFE91E63), Color(0xFF9C27B0)],
-                  ),
-                  boxShadow: [
-                    BoxShadow(color: const Color(0xFFE91E63).withValues(alpha: 0.45), blurRadius: 8),
-                  ],
-                ),
-                child: const Icon(Icons.sports_esports_rounded, color: Colors.white, size: 22),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // 4. Right: Follow Heart Button (matching screenshot)
+            // 4. Pink Heart-Shaped Follow Button (matching Screenshots 2, 3, 4)
             GestureDetector(
               onTap: _toggleFollow,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: _isFollowing
-                      ? const LinearGradient(colors: [Color(0xFF455A64), Color(0xFF37474F)])
-                      : const LinearGradient(colors: [Color(0xFFFF1744), Color(0xFFFF007F)]),
-                  borderRadius: BorderRadius.circular(22),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFFF1744).withValues(alpha: 0.4),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              child: SizedBox(
+                width: 50,
+                height: 46,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Icon(
-                      _isFollowing ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      color: Colors.white,
-                      size: 16,
+                    ShaderMask(
+                      shaderCallback: (bounds) => LinearGradient(
+                        colors: _isFollowing
+                            ? const [Color(0xFF64748B), Color(0xFF475569)]
+                            : const [Color(0xFFFFB6C1), Color(0xFFFF6B9D), Color(0xFFFF3366)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ).createShader(bounds),
+                      child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 46),
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _isFollowing ? 'Following' : 'Follow',
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        _isFollowing ? '✓' : 'Follow',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          shadows: [Shadow(color: Colors.black45, blurRadius: 3)],
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
 
-            // 5. Right: Red Video Call Button (Visible ONLY for Viewers to call Host; Host doesn't need to call anyone)
+            // 5. Coral-Red Pill Video Call Button with Rate (e.g. Video Call 3420/min)
             if (!widget.isHost) ...[
               const SizedBox(width: 8),
               GestureDetector(
                 onTap: _handleDirectVideoCallToHost,
                 child: Container(
-                  width: 44,
                   height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
                     gradient: const LinearGradient(
-                      colors: [Color(0xFFFF1744), Color(0xFFFF5252)],
+                      colors: [Color(0xFFFF5E62), Color(0xFFFF2E63)],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
                     ),
+                    borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFF1744).withValues(alpha: 0.6),
+                        color: const Color(0xFFFF2E63).withValues(alpha: 0.55),
                         blurRadius: 10,
-                        spreadRadius: 1,
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),
-                  child: const Icon(Icons.videocam_rounded, color: Colors.white, size: 24),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.videocam_rounded, color: Colors.white, size: 22),
+                      const SizedBox(width: 6),
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Video Call',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.1,
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.monetization_on_rounded, color: Color(0xFFFFD54F), size: 10),
+                              const SizedBox(width: 2),
+                              Text(
+                                '$callRate/min',
+                                style: const TextStyle(
+                                  color: Color(0xFFFFE082),
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -3607,201 +3868,276 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     );
   }
 
-  /// PK Battle Box Layout (Aspect Ratio 16:9 / 4:3 - TikTok & BIGO Standard)
+  /// Dual-Host PK Split Screen matching Screenshots 1, 3, 4, 5 pixel-for-pixel:
+  /// - Full-width Blue/Pink PK Score Bar + Centered "PK MM:SS" Countdown Pill
+  /// - 50/50 Split Video with bottom-left & bottom-right host name pills
+  /// - 6 Circular Guest/Join Seat Slots (3 Left | Glowing PK Emblem | 3 Right)
   Widget _buildPkBattleSplitScreen({
     required Widget leftWidget,
     required Widget rightWidget,
   }) {
     final totalScore = (_hostPkScore + _challengerPkScore) == 0 ? 1 : (_hostPkScore + _challengerPkScore);
-    final hostRatio = (_hostPkScore / totalScore).clamp(0.15, 0.85);
+    final hostRatio = (_hostPkScore + _challengerPkScore) == 0
+        ? 0.5
+        : (_hostPkScore / totalScore).clamp(0.14, 0.86);
 
     final minutes = (_pkSecondsRemaining ~/ 60).toString().padLeft(2, '0');
     final seconds = (_pkSecondsRemaining % 60).toString().padLeft(2, '0');
 
-    return Stack(
-      children: [
-        // 1. Positioned PK Video Boxes in Top Section (AspectRatio 16:9 - No stretched faces)
-        Positioned(
-          top: 90,
-          left: 0,
-          right: 0,
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                color: Colors.black,
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF170B28), Color(0xFF1A0F2E), Color(0xFF0E0819)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const SizedBox(height: 92), // Space for Top Floating Header + Sub-Header
+
+            // 1. Full-Width Blue-to-Pink PK Progress Bar
+            SizedBox(
+              height: 22,
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: (hostRatio * 100).round(),
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 10),
+                      alignment: Alignment.centerLeft,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF1E88E5), Color(0xFF00D2FF)],
+                        ),
+                      ),
+                      child: Text(
+                        '$_hostPkScore',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 4,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [BoxShadow(color: Colors.white, blurRadius: 8, spreadRadius: 1)],
+                    ),
+                  ),
+                  Expanded(
+                    flex: ((1.0 - hostRatio) * 100).round(),
+                    child: Container(
+                      padding: const EdgeInsets.only(right: 10),
+                      alignment: Alignment.centerRight,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFFFF4081), Color(0xFFE91E63)],
+                        ),
+                      ),
+                      child: Text(
+                        '$_challengerPkScore',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              clipBehavior: Clip.antiAlias,
+            ),
+
+            // 2. Split Video Area + Hanging "PK MM:SS" Timer Pill + Host Name Pills
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.42,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Row(
                     children: [
-                      // Left: Host Video Box
+                      // Left: Host A Video
                       Expanded(
-                        child: Container(
-                          margin: const EdgeInsets.only(right: 1.5),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              right: BorderSide(color: const Color(0xFF00C9FF).withValues(alpha: 0.8), width: 1.5),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRect(
+                              child: BeautyFilterEngine.applyFilterToWidget(
+                                filter: _currentFilter,
+                                child: leftWidget,
+                              ),
                             ),
-                          ),
-                          child: ClipRect(
-                            child: BeautyFilterEngine.applyFilterToWidget(
-                              filter: _currentFilter,
-                              child: leftWidget,
+                            Positioned(
+                              left: 8,
+                              bottom: 8,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(3, 3, 10, 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.52),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ClipOval(
+                                      child: CachedImageLoader(
+                                        imageUrl: widget.host.avatarUrl,
+                                        width: 22,
+                                        height: 22,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      widget.host.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
-
-                      // Right: Challenger / Guest Video Box
+                      // Right: Host B Video
                       Expanded(
-                        child: Container(
-                          margin: const EdgeInsets.only(left: 1.5),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              left: BorderSide(color: const Color(0xFFFF1744).withValues(alpha: 0.8), width: 1.5),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRect(child: rightWidget),
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(3, 3, 10, 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.52),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 11,
+                                      backgroundColor: Color(0xFFEC4899),
+                                      child: Icon(Icons.person, color: Colors.white, size: 13),
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Opponent',
+                                      style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          child: ClipRect(
-                            child: rightWidget,
-                          ),
+                          ],
                         ),
                       ),
                     ],
                   ),
 
-                  // Auto-hiding VS Banner (fades out after 2 seconds)
+                  // Hanging Centered "PK 00:32" Countdown Pill
+                  Positioned(
+                    top: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1A152B).withValues(alpha: 0.88),
+                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+                        border: Border.all(color: Colors.white24, width: 0.7),
+                      ),
+                      child: Text(
+                        'PK $minutes:$seconds',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Auto-hiding VS Banner
                   CoHostVSBanner(
                     hostName: widget.host.name,
-                    guestName: 'Guest',
+                    guestName: 'Opponent',
                     hostAvatar: widget.host.avatarUrl,
                   ),
                 ],
               ),
             ),
-          ),
-        ),
 
-        // 2. PK Battle Top Score Gauge Bar & Countdown Timer
-        Positioned(
-          top: 50,
-          left: 16,
-          right: 16,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Scores Row & Timer
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Host Score
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFF00C9FF), Color(0xFF0072FF)]),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFF00C9FF).withValues(alpha: 0.4), blurRadius: 6),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('👑 ', style: TextStyle(fontSize: 10)),
-                        Text(
-                          '$_hostPkScore',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Center Timer Capsule
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.75),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white38, width: 0.8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.timer_outlined, color: Colors.amber, size: 11),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$minutes:$seconds',
-                          style: const TextStyle(
-                            color: Colors.amber,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Challenger Score
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFFFF1744), Color(0xFFFF007F)]),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFFFF1744).withValues(alpha: 0.4), blurRadius: 6),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$_challengerPkScore',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
-                        ),
-                        const Text(' ⚔️', style: TextStyle(fontSize: 10)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 5),
-
-              // Dynamic Dual Progress Bar
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: SizedBox(
-                  height: 6,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        flex: (hostRatio * 100).toInt(),
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(colors: [Color(0xFF00C9FF), Color(0xFF0072FF)]),
-                          ),
-                        ),
-                      ),
-                      Container(width: 2, color: Colors.white),
-                      Expanded(
-                        flex: ((1.0 - hostRatio) * 100).toInt(),
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(colors: [Color(0xFFFF1744), Color(0xFFFF007F)]),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            // 3. Six Circular Guest/Join Seat Slots Bar (3 Left | Glowing PK Emblem | 3 Right)
+            Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF1C1D42), Color(0xFF281845), Color(0xFF421A3B)],
                 ),
               ),
-            ],
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _buildPkSeatSlot(0),
+                  _buildPkSeatSlot(1),
+                  _buildPkSeatSlot(2, highlightedAvatar: _myAvatarUrl.isNotEmpty ? _myAvatarUrl : null),
+                  // Center Glowing PK Emblem
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.rectangle,
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF00D2FF), Color(0xFF7C3AED), Color(0xFFFF2E63)],
+                      ),
+                      boxShadow: [
+                        BoxShadow(color: const Color(0xFFEC4899).withValues(alpha: 0.55), blurRadius: 10),
+                      ],
+                    ),
+                    child: const Text(
+                      'PK',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                  _buildPkSeatSlot(3),
+                  _buildPkSeatSlot(4),
+                  _buildPkSeatSlot(5),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPkSeatSlot(int index, {String? highlightedAvatar}) {
+    final hasAvatar = highlightedAvatar != null && highlightedAvatar.isNotEmpty && _isGuestConnected;
+    return GestureDetector(
+      onTap: widget.isHost ? _showHostJoinRequestsSheet : _handleAudienceHandRaiseRequest,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white.withValues(alpha: 0.12),
+          border: Border.all(
+            color: hasAvatar ? const Color(0xFFFFD54F) : Colors.white24,
+            width: hasAvatar ? 2.0 : 1.0,
           ),
         ),
-      ],
+        child: hasAvatar
+            ? ClipOval(child: CachedImageLoader(imageUrl: highlightedAvatar, fit: BoxFit.cover))
+            : const Icon(Icons.event_seat_rounded, color: Colors.white54, size: 17),
+      ),
     );
   }
 

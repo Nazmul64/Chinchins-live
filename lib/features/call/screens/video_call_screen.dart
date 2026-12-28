@@ -97,6 +97,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   bool _isLiveKitCall = false;
 
   bool _isCameraReady = false;
+  bool _isMicMuted = false;
   bool _isConnectingCall = true;
   bool _isCallAccepted = false;
   bool _isSwappedVideo = false;
@@ -444,9 +445,9 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
         );
       }
 
-      // ⚡ Mandate 1: Immediately enable and publish microphone (and camera for video calls)
+      // ⚡ Mandate 1: Immediately enable and publish microphone (respecting user mute state)
       try {
-        await _liveKitRoom!.localParticipant?.setMicrophoneEnabled(true);
+        await _liveKitRoom!.localParticipant?.setMicrophoneEnabled(!_isMicMuted);
       } catch (_) {}
       if (widget.callType.toLowerCase() != 'audio') {
         try {
@@ -1421,6 +1422,31 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     });
   }
 
+  Future<void> _toggleMicMute() async {
+    final nextMuted = !_isMicMuted;
+    setState(() => _isMicMuted = nextMuted);
+
+    // 1. LiveKit local microphone
+    try {
+      await _liveKitRoom?.localParticipant?.setMicrophoneEnabled(!nextMuted);
+    } catch (_) {}
+
+    // 2. WebRTC local microphone (only mutes your mic; remote audio stays audible)
+    try {
+      _webrtcService.setAudioMuted(nextMuted);
+    } catch (_) {}
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(nextMuted ? '🔇 Microphone muted' : '🎙️ Microphone unmuted'),
+        duration: const Duration(seconds: 1),
+        backgroundColor: nextMuted ? Colors.redAccent : const Color(0xFF10B981),
+      ),
+    );
+  }
+
   void _sendQuickMessage(String msg) {
     if (_freeMessageChances > 0) {
       setState(() {
@@ -1903,18 +1929,47 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                       ),
                       const SizedBox(height: 10),
 
-                      // ফ্রি মেসেজ চান্স লেবেল এবং কাট/পাওয়ার সুইচ বাটন (⏻)
+                      // ফ্রি মেসেজ চান্স লেবেল, মিউট/আনমিউট ও কল এন্ড বাটন
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'You have $_freeMessageChances free message chances',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
+                          Expanded(
+                            child: Text(
+                              'You have $_freeMessageChances free message chances',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
+
+                          // 🎙️ Mute / Unmute Mic Button
+                          GestureDetector(
+                            onTap: _toggleMicMute,
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _isMicMuted
+                                    ? const Color(0xFFEF4444)
+                                    : Colors.black.withValues(alpha: 0.55),
+                                border: Border.all(
+                                  color: _isMicMuted ? Colors.white : Colors.white54,
+                                  width: 1.4,
+                                ),
+                              ),
+                              child: Icon(
+                                _isMicMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
 
                           // 🔴 লাল কল এন্ড বাটন (End Call Button)
                           GestureDetector(

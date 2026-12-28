@@ -49,7 +49,7 @@ class _VoicePartySeatWidgetState extends State<VoicePartySeatWidget>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.14).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
@@ -75,19 +75,17 @@ class _VoicePartySeatWidgetState extends State<VoicePartySeatWidget>
     super.dispose();
   }
 
-  Color _getSeatBorderColor() {
-    if (widget.isSpeaking) return const Color(0xFF00FF88); // Glowing neon green when speaking
-    if (widget.isHost) return const Color(0xFF10B981); // Emerald host border
-    switch (widget.seatIndex % 4) {
+  List<Color> _occupiedRingColors() {
+    if (widget.isHost) {
+      return const [Color(0xFFFFD700), Color(0xFFFF8C00), Color(0xFFFFE57F), Color(0xFFD97706)];
+    }
+    switch (widget.seatIndex % 3) {
       case 0:
-        return const Color(0xFF3B82F6); // Blue
+        return const [Color(0xFFFF6B00), Color(0xFFFFD54F), Color(0xFF38BDF8), Color(0xFF0EA5E9)]; // Fire & Ice
       case 1:
-        return const Color(0xFFA855F7); // Purple
-      case 2:
-        return const Color(0xFFEC4899); // Pink
-      case 3:
+        return const [Color(0xFFEC4899), Color(0xFFA855F7), Color(0xFFF472B6), Color(0xFF8B5CF6)]; // Royal Pink/Purple
       default:
-        return const Color(0xFF06B6D4); // Cyan
+        return const [Color(0xFF00E5FF), Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFF06B6D4)]; // Neon Cyan
     }
   }
 
@@ -98,69 +96,43 @@ class _VoicePartySeatWidgetState extends State<VoicePartySeatWidget>
     final cleanFrame = widget.frameSvgUrl != null && widget.frameSvgUrl!.isNotEmpty
         ? CachedImageLoader.normalize(widget.frameSvgUrl!)
         : null;
-    final borderColor = _getSeatBorderColor();
 
     return GestureDetector(
       onTap: widget.onTap,
       behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        margin: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-        decoration: BoxDecoration(
-          color: const Color(0xFF131A26).withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: widget.isSpeaking ? const Color(0xFF00FF88) : borderColor.withValues(alpha: 0.55),
-            width: widget.isSpeaking ? 2.0 : 1.2,
-          ),
-          boxShadow: [
-            if (widget.isSpeaking)
-              BoxShadow(
-                color: const Color(0xFF00FF88).withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 2,
-              )
-            else
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 6,
-                offset: const Offset(0, 3),
-              ),
-          ],
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Avatar Stack with Speaking Halo and Mic Indicator
             SizedBox(
-              width: 52,
-              height: 52,
+              width: 68,
+              height: 68,
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
                 children: [
                   // Speaking Glowing Pulse Halo
-                  if (widget.isSpeaking)
+                  if (hasUser && widget.isSpeaking)
                     AnimatedBuilder(
                       animation: _pulseAnimation,
                       builder: (context, child) {
                         return Transform.scale(
                           scale: _pulseAnimation.value,
                           child: Container(
-                            width: 48,
-                            height: 48,
+                            width: 62,
+                            height: 62,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: const Color(0xFF00FF88),
-                                width: 2,
+                                color: const Color(0xFF10B981).withValues(alpha: 0.85),
+                                width: 2.2,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF00FF88).withValues(alpha: 0.6),
-                                  blurRadius: 10,
+                                  color: const Color(0xFF10B981).withValues(alpha: 0.45),
+                                  blurRadius: 14,
                                   spreadRadius: 2,
                                 ),
                               ],
@@ -170,191 +142,189 @@ class _VoicePartySeatWidgetState extends State<VoicePartySeatWidget>
                       },
                     ),
 
-                  // Circular Avatar or Empty "+" Slot
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: hasUser ? const Color(0xFF1E293B) : const Color(0xFF1E1B4B),
-                      border: Border.all(
-                        color: widget.isSpeaking
-                            ? const Color(0xFF00FF88)
-                            : (widget.isHost ? Colors.orange : borderColor),
-                        width: widget.isHost || widget.isSpeaking ? 2.0 : 1.5,
+                  if (hasUser) ...[
+                    // Ornate Gradient Ring behind Avatar
+                    Container(
+                      width: 60,
+                      height: 60,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: SweepGradient(colors: _occupiedRingColors()),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _occupiedRingColors().first.withValues(alpha: 0.45),
+                            blurRadius: 10,
+                            spreadRadius: 1,
+                          ),
+                        ],
                       ),
-                    ),
-                    child: ClipOval(
-                      child: hasUser
-                          ? ((widget.avatarUrl != null && widget.avatarUrl!.isNotEmpty)
+                      child: Container(
+                        padding: const EdgeInsets.all(1.5),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFF120C1E),
+                        ),
+                        child: ClipOval(
+                          child: (widget.avatarUrl != null && widget.avatarUrl!.isNotEmpty)
                               ? CachedImageLoader(
                                   imageUrl: widget.avatarUrl!,
                                   fit: BoxFit.cover,
                                 )
                               : Center(
                                   child: Text(
-                                    widget.userName?.isNotEmpty == true ? widget.userName![0].toUpperCase() : 'U',
+                                    widget.userName?.isNotEmpty == true
+                                        ? widget.userName![0].toUpperCase()
+                                        : 'U',
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 18,
+                                      fontSize: 20,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                ))
-                          : (widget.isLocked
-                              ? const Center(
-                                  child: Icon(Icons.lock_rounded, color: AppColors.gemYellow, size: 18),
+                                ),
+                        ),
+                      ),
+                    ),
+
+                    // Custom Avatar Frame Overlay (if user has one equipped)
+                    if (cleanFrame != null && cleanFrame.isNotEmpty)
+                      Positioned(
+                        left: -4,
+                        right: -4,
+                        top: -4,
+                        bottom: -4,
+                        child: IgnorePointer(
+                          child: cleanFrame.toLowerCase().contains('.svg')
+                              ? SvgPicture.network(
+                                  cleanFrame,
+                                  fit: BoxFit.contain,
+                                  placeholderBuilder: (_) => const SizedBox.shrink(),
                                 )
-                              : const Center(
-                                  child: Icon(
-                                    Icons.add_rounded,
-                                    color: Color(0xFF818CF8),
-                                    size: 26,
-                                  ),
-                                )),
-                    ),
-                  ),
+                              : CachedImageLoader(
+                                  imageUrl: cleanFrame,
+                                  fit: BoxFit.contain,
+                                ),
+                        ),
+                      ),
 
-                  // Avatar Base Frame Overlay
-                  if (cleanFrame != null && cleanFrame.isNotEmpty)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: cleanFrame.toLowerCase().contains('.svg')
-                            ? SvgPicture.network(
-                                cleanFrame,
-                                fit: BoxFit.contain,
-                                placeholderBuilder: (_) => const SizedBox.shrink(),
-                              )
-                            : CachedImageLoader(
-                                imageUrl: cleanFrame,
-                                fit: BoxFit.contain,
+                    // Host / Top Gifter Medal Badge at top
+                    if (widget.isHost || widget.isTopGifter)
+                      Positioned(
+                        top: -4,
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFE066), Color(0xFFF59E0B)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            border: Border.all(color: Colors.white, width: 1.2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.amber.withValues(alpha: 0.6),
+                                blurRadius: 6,
                               ),
-                      ),
-                    ),
-
-                  // Host Crown / Top Gifter Crown
-                  if (widget.isHost || widget.isTopGifter)
-                    Positioned(
-                      top: -9,
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF0B0E14),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Text(
-                          '👑',
-                          style: TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
-
-                  // Mic Status Icon (Unmuted Green / Muted Red)
-                  if (hasUser)
-                    Positioned(
-                      bottom: -2,
-                      right: -2,
-                      child: Container(
-                        padding: const EdgeInsets.all(2.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0B0E14),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: widget.isMuted ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                            width: 1.2,
+                            ],
                           ),
+                          child: Icon(
+                            widget.isHost ? Icons.workspace_premium_rounded : Icons.emoji_events_rounded,
+                            color: Colors.white,
+                            size: 12,
+                          ),
+                        ),
+                      ),
+
+                    // Green / Red Mic Indicator Badge at bottom-right
+                    Positioned(
+                      bottom: 2,
+                      right: 2,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: widget.isMuted ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF120C1E), width: 1.8),
                         ),
                         child: Icon(
                           widget.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                          color: widget.isMuted ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                          size: 10,
+                          color: Colors.white,
+                          size: 11,
                         ),
                       ),
                     ),
+                  ] else ...[
+                    // Empty Seat: Golden Braided Ring + Dark Center + Orange Chair Icon
+                    Container(
+                      width: 60,
+                      height: 60,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const SweepGradient(
+                          colors: [
+                            Color(0xFFFFE57F),
+                            Color(0xFFB47B2B),
+                            Color(0xFFFFF3C4),
+                            Color(0xFF9A641E),
+                            Color(0xFFFFE57F),
+                            Color(0xFFB47B2B),
+                            Color(0xFFFFE57F),
+                          ],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.28),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF0A0A0F),
+                          border: Border.all(
+                            color: const Color(0xFFFFD54F).withValues(alpha: 0.35),
+                            width: 1,
+                          ),
+                        ),
+                        child: Center(
+                          child: Icon(
+                            widget.isLocked ? Icons.lock_rounded : Icons.event_seat_rounded,
+                            color: widget.isLocked ? AppColors.gemYellow : const Color(0xFFFF9800),
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 4),
 
-            // Username or "Seat X"
+            // Username or Seat Number (3, 4, 5...)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 68),
+              constraints: const BoxConstraints(maxWidth: 74),
               child: Text(
-                hasUser ? (widget.userName ?? 'User') : 'Seat ${widget.seatIndex}',
+                hasUser ? (widget.userName ?? 'User') : '${widget.seatIndex}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: hasUser ? FontWeight.bold : FontWeight.w600,
+                  color: hasUser ? Colors.white : Colors.white70,
+                  fontSize: 11.5,
+                  fontWeight: hasUser ? FontWeight.w600 : FontWeight.w500,
                   shadows: const [
                     Shadow(color: Colors.black87, blurRadius: 4),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 2),
-
-            // Role Badge: 👑 Host / 👤 Speaker / Join Now
-            if (widget.isHost)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.orange,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Text(
-                  "Host",
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              )
-            else if (hasUser)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF312E81).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xFF818CF8).withValues(alpha: 0.4),
-                    width: 0.6,
-                  ),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.mic_rounded, color: Color(0xFF93C5FD), size: 9),
-                    SizedBox(width: 1.5),
-                    Text(
-                      'Speaker',
-                      style: TextStyle(
-                        color: Color(0xFFE2E8F0),
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else
-              Text(
-                'Join Now',
-                style: TextStyle(
-                  color: const Color(0xFF38BDF8),
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                  shadows: [
-                    Shadow(
-                      color: const Color(0xFF38BDF8).withValues(alpha: 0.5),
-                      blurRadius: 6,
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
       ),

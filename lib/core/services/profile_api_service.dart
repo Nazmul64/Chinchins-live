@@ -54,6 +54,37 @@ class ProfileApiService {
     return [];
   }
 
+  /// Fetch active Relationship Goals from backend (with built-in fallback)
+  static Future<List<Map<String, dynamic>>> getRelationshipGoals() async {
+    const fallback = <Map<String, dynamic>>[
+      {'id': 1, 'icon': '🎯', 'title': 'Activity Partner', 'description': 'Want someone to share hobbies, adventures, and fun experiences with.'},
+      {'id': 2, 'icon': '🔥', 'title': 'Friends with Benefits', 'description': 'Looking for a discreet connection with chemistry — no strings attached.'},
+      {'id': 3, 'icon': '🤝', 'title': 'Friendship First', 'description': 'Want to start with a meaningful friendship and see what happens.'},
+      {'id': 4, 'icon': '🧭', 'title': 'Open to Explore', 'description': 'Not sure yet — open to exploring and seeing where things go.'},
+      {'id': 5, 'icon': '💍', 'title': 'Serious Relationship', 'description': 'Looking to build a deep, committed relationship that lasts long-term.'},
+      {'id': 6, 'icon': '🎉', 'title': 'Casual Dating', 'description': 'Open to fun and lighthearted dates without serious expectations.'},
+      {'id': 7, 'icon': '❤️', 'title': 'Life Partner', 'description': 'Searching for someone to grow old with — marriage and beyond.'},
+    ];
+    try {
+      final token = await AuthApiService.getToken();
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}/relationship-goals'),
+        headers: {
+          'Accept': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = _safeJsonDecode(res.body);
+        final list = (decoded is Map) ? (decoded['data'] ?? decoded['goals']) : decoded;
+        if (list is List && list.isNotEmpty) {
+          return list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
   /// Helper to parse user list from various backend JSON formats
   static List<ModelProfile> _parseUserList(dynamic data) {
     if (data == null) return [];
@@ -504,6 +535,7 @@ class ProfileApiService {
     int? videoCallRate,
     String? level,
     bool? isActive,
+    int? relationshipGoalId,
   }) async {
     try {
       final token = await AuthApiService.getToken();
@@ -523,6 +555,7 @@ class ProfileApiService {
       if (videoCallRate != null) body['video_call_rate'] = videoCallRate;
       if (level != null) body['level'] = level;
       if (isActive != null) body['is_active'] = isActive;
+      if (relationshipGoalId != null) body['relationship_goal_id'] = relationshipGoalId;
 
       final response = await http
           .post(
