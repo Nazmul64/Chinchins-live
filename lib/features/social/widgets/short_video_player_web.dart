@@ -48,7 +48,11 @@ class _SteadyWebShortVideoState extends State<_SteadyWebShortVideo> {
     _cleanupUnlock();
     try {
       _video?.pause();
+      _video?.muted = true;
+      _video?.src = '';
+      _video?.load();
     } catch (_) {}
+    _video = null;
     super.dispose();
   }
 

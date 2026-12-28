@@ -59,6 +59,11 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 1),
     );
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {});
+      }
+    });
     _loadFeeds();
     if (widget.autoOpenCreate) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -860,7 +865,7 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
             children: [
               Container(
                 color: Colors.black,
-                child: videoUrl.isNotEmpty
+                child: (videoUrl.isNotEmpty && _tabController.index == 1)
                     ? buildShortVideoPlayer(videoUrl)
                     : const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white30, size: 78)),
               ),

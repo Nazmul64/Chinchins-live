@@ -415,8 +415,10 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
           },
         ),
 
-        // Tab 4: TikTok-style Shorts & Posts Feed (Like, Comment, Share, Upload)
-        const SocialFeedScreen(initialTab: 1, embedded: true),
+        // Tab 4: TikTok-style Shorts & Posts Feed — ONLY mounted when active so videos never autoplay with sound in background
+        _selectedTabIndex == 4
+            ? const SocialFeedScreen(initialTab: 1, embedded: true)
+            : const SizedBox.shrink(),
       ],
     );
   }
