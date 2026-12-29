@@ -560,10 +560,13 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
     _room?.disconnect();
     _room?.dispose();
 
-    if (_isHost) {
-      PartyRoomApiService.endRoom(widget.room.id);
-    } else {
-      PartyRoomApiService.leaveRoom(widget.room.id);
+    if (!_roomClosedOrLeft) {
+      _roomClosedOrLeft = true;
+      if (_isHost) {
+        PartyRoomApiService.endRoom(widget.room.id);
+      } else {
+        PartyRoomApiService.leaveRoom(widget.room.id);
+      }
     }
 
     super.dispose();
@@ -1570,9 +1573,11 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
     );
   }
 
-  void _handleLeaveAction() {
+  bool _roomClosedOrLeft = false;
+
+  Future<void> _handleLeaveAction() async {
     if (_isHost) {
-      showDialog(
+      final confirmEnd = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: const Color(0xFF131A26),
@@ -1581,22 +1586,31 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
           content: const Text('হোস্ট রুম থেকে বের হলে রুমটি সমাপ্ত হবে।', style: TextStyle(color: Colors.white70, fontSize: 13)),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () => Navigator.pop(ctx, false),
               child: const Text('বাতিল', style: TextStyle(color: Colors.white54)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF1744)),
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.pop(context);
-              },
+              onPressed: () => Navigator.pop(ctx, true),
               child: const Text('End Room', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
       );
+      if (confirmEnd != true || !mounted) return;
+
+      _roomClosedOrLeft = true;
+      PartyRoomApiService.removeCachedPartyRoom(widget.room.id);
+      await PartyRoomApiService.endRoom(widget.room.id);
+      if (mounted) {
+        Navigator.pop(context, {'ended': true, 'room_id': widget.room.id});
+      }
     } else {
-      Navigator.pop(context);
+      _roomClosedOrLeft = true;
+      await PartyRoomApiService.leaveRoom(widget.room.id);
+      if (mounted) {
+        Navigator.pop(context, {'left': true, 'room_id': widget.room.id});
+      }
     }
   }
 

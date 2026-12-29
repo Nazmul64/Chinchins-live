@@ -84,21 +84,21 @@ class _PartyRoomsScreenState extends State<PartyRoomsScreen>
   }
 
   void _openRoom(GroupPartyRoom room) {
-    if (room.roomType == PartyRoomType.audioVoice) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => VoicePartyRoomScreen(room: room),
-        ),
-      ).then((_) => _loadRooms());
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => VideoPartyRoomScreen(room: room),
-        ),
-      ).then((_) => _loadRooms());
-    }
+    final route = MaterialPageRoute(
+      builder: (context) => room.roomType == PartyRoomType.audioVoice
+          ? VoicePartyRoomScreen(room: room)
+          : VideoPartyRoomScreen(room: room),
+    );
+    Navigator.push(context, route).then((result) {
+      if (mounted && result is Map && result['ended'] == true) {
+        final endedId = result['room_id']?.toString() ?? room.id;
+        PartyRoomApiService.removeCachedPartyRoom(endedId);
+        setState(() {
+          _rooms.removeWhere((r) => r.id == endedId || r.channelName == endedId);
+        });
+      }
+      _loadRooms();
+    });
   }
 
   void _showCreateRoomSheet() {

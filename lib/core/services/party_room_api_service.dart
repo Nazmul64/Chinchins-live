@@ -370,13 +370,32 @@ class PartyRoomApiService {
     return details != null;
   }
 
+  /// Synchronously purge an ended room from in-memory and Hive cache
+  static void removeCachedPartyRoom(dynamic roomId) {
+    final target = roomId?.toString();
+    if (target == null || target.isEmpty) return;
+    _cachedPartyRooms.removeWhere((r) => r.id == target || r.channelName == target);
+    try {
+      final cached = FastApiClient.getCachedSync(ApiConstants.partyRooms);
+      if (cached is Map && cached['data'] is List) {
+        final filtered = (cached['data'] as List).where((item) {
+          if (item is! Map) return true;
+          final idStr = (item['id'] ?? item['room_id'] ?? '').toString();
+          final chStr = (item['channel_name'] ?? '').toString();
+          return idStr != target && chStr != target;
+        }).toList();
+        FastApiClient.putCache(ApiConstants.partyRooms, {...cached, 'data': filtered});
+      }
+    } catch (_) {}
+  }
+
   /// 6. Leave Room (`POST /api/party-rooms/{id}/leave`)
   static Future<bool> leaveRoom(dynamic roomId) async {
     try {
       final headers = await _getHeaders('application/json');
       final response = await http
           .post(Uri.parse(ApiConstants.partyRoomLeave(roomId)), headers: headers)
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 6));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -385,11 +404,12 @@ class PartyRoomApiService {
 
   /// 7. Host Ends Party Room (`POST /api/party-rooms/{id}/end`)
   static Future<bool> endRoom(dynamic roomId) async {
+    removeCachedPartyRoom(roomId);
     try {
       final headers = await _getHeaders('application/json');
       final response = await http
           .post(Uri.parse(ApiConstants.partyRoomEnd(roomId)), headers: headers)
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 6));
       return response.statusCode == 200;
     } catch (_) {
       return false;

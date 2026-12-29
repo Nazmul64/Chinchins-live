@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/game_session_api_service.dart';
 import '../screens/embedded_game_webview_screen.dart';
+import '../../ludo/screens/ludo_lobby_screen.dart';
 
 /// Bigo-Style Live Room Game Launcher Bottom Sheet & Compact Embedded Overlay.
 /// Keeps LiveKit / Agora audio & video streaming running uninterrupted.
@@ -72,6 +73,20 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
 
   Future<void> _hostLaunchGame(Map<String, dynamic> game) async {
     if (_busy) return;
+    final slug = (game['slug'] ?? game['game_key'] ?? '').toString().toLowerCase();
+    if (slug == 'ludo' || slug == 'ludo-multiplayer') {
+      Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LudoLobbyScreen(
+            liveRoomId: widget.roomId,
+            isLiveHost: widget.isHost,
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _busy = true);
     final modes = (game['supported_modes'] is List)
         ? List<String>.from(game['supported_modes'].map((e) => e.toString()))
