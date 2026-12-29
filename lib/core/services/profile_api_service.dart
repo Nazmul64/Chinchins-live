@@ -175,10 +175,11 @@ class ProfileApiService {
     String? gender,
     String? search,
     bool? isActive,
+    bool skipCache = false,
     required Function(List<ModelProfile> users, bool isFromCache) onResult,
   }) async {
-    // 1. Instant 0.00ms Cache Dispatch (L1 RAM + L2 Hive)
-    final cachedUsers = getCachedHomeFeed();
+    // 1. Instant 0.00ms Cache Dispatch (L1 RAM + L2 Hive) — skipped on manual pull-to-refresh
+    final cachedUsers = skipCache ? <ModelProfile>[] : getCachedHomeFeed();
     if (cachedUsers.isNotEmpty) {
       onResult(cachedUsers, true);
     }

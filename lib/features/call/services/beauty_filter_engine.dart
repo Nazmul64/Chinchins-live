@@ -1,4 +1,5 @@
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 /// Preset definition for TikTok-style camera and beauty filters
@@ -187,7 +188,7 @@ class BeautyFilterEngine {
   /// Apply beauty & HD color enhancement directly onto the outgoing Agora RTC camera pipeline
   /// so BOTH the broadcaster/caller AND all remote viewers/partners see the enhanced video.
   static Future<void> applyToAgoraEngine(RtcEngine? engine, FilterPreset filter) async {
-    if (engine == null) return;
+    if (engine == null || kIsWeb) return;
     try {
       if (filter.id == 'none') {
         await resetAgoraEngine(engine);
@@ -230,7 +231,7 @@ class BeautyFilterEngine {
 
   /// Immediately disable all beauty & color effects on the outgoing Agora RTC stream.
   static Future<void> resetAgoraEngine(RtcEngine? engine) async {
-    if (engine == null) return;
+    if (engine == null || kIsWeb) return;
     try {
       await engine.setBeautyEffectOptions(
         enabled: false,

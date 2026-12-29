@@ -37,6 +37,7 @@ import '../../../core/services/hive_cache_service.dart';
 import '../../cohost/widgets/cohost_vs_animation_overlay.dart';
 import '../../games/widgets/live_room_game_sheet.dart';
 import '../widgets/live_room_discovery_sheets.dart';
+import '../widgets/live_follow_gift_popup.dart';
 import 'video_call_screen.dart';
 
 /// Auto-hiding Animated VS Overlay when Co-Host / PK connects (2 seconds glowing VS badge)
@@ -133,6 +134,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   FilterPreset _currentFilter = BeautyFilterEngine.presets[0]; // Default Original (Admin-gated)
   bool _isFollowing = false;
+  bool _showFollowGiftPopup = false;
+  Timer? _followPopupDelayTimer;
   int _viewerCount = 0;
   int _likeCount = 0;
   int _diamondsEarned = 0;
@@ -202,10 +205,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   StreamSubscription? _coHostAcceptedSub;
   StreamSubscription? _guestKickedSub;
   StreamSubscription? _streamEndedSub;
+  StreamSubscription? _streamStatusSub;
   StreamSubscription? _cohostStatusSub;
   StreamSubscription? _muteSub;
   StreamSubscription? _likeSub;
   StreamSubscription? _viewerSub;
+  Timer? _streamHealthTimer;
+  bool _isExitingEndedStream = false;
 
   @override
   void initState() {
@@ -252,6 +258,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
     _checkFollowStatus();
     _loadMyUserData();
+    if (!widget.isHost) {
+      _followPopupDelayTimer = Timer(const Duration(milliseconds: 3500), () {
+        if (mounted && !_isFollowing) {
+          setState(() => _showFollowGiftPopup = true);
+        }
+      });
+    }
     FeaturePermissionService.instance.refreshPermissions().then((allowed) {
       if (!allowed && mounted) {
         setState(() => _currentFilter = BeautyFilterEngine.presets[0]);
@@ -302,6 +315,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     _removeIncomingCallOverlay();
     _pkBattleTimer?.cancel();
     _liveSessionTimer?.cancel();
+    _followPopupDelayTimer?.cancel();
     _privateCallStatusSub?.cancel();
     _incomingCallSub?.cancel();
     _callAcceptedSub?.cancel();
@@ -321,6 +335,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     _coHostAcceptedSub?.cancel();
     _guestKickedSub?.cancel();
     _streamEndedSub?.cancel();
+    _streamStatusSub?.cancel();
+    _streamHealthTimer?.cancel();
     _cohostStatusSub?.cancel();
     _muteSub?.cancel();
     _likeSub?.cancel();
@@ -728,27 +744,31 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         // 2. Audience joins live broadcast
         final targetStreamId = _activeLiveId ?? widget.channelName ?? widget.host.id;
         final joinData = await LiveStreamingApiService.joinLiveStream(liveStreamId: targetStreamId);
-        if (joinData != null) {
-          _activeLiveId = joinData['live_stream_id'] ?? joinData['id'] ?? _activeLiveId;
-          _activeChannelName = joinData['channel_name']?.toString() ?? 
-                               joinData['room_name']?.toString() ?? 
-                               _activeChannelName;
-          _viewerCount = joinData['viewer_count'] is int ? joinData['viewer_count'] as int : _viewerCount;
+        if (joinData == null || joinData['ended'] == true || joinData['status'] == false) {
+          _autoExitEndedStream(
+            message: joinData?['message']?.toString() ?? 'This live stream has already ended.',
+          );
+          return;
+        }
+        _activeLiveId = joinData['live_stream_id'] ?? joinData['id'] ?? _activeLiveId;
+        _activeChannelName = joinData['channel_name']?.toString() ??
+            joinData['room_name']?.toString() ??
+            _activeChannelName;
+        _viewerCount = joinData['viewer_count'] is int ? joinData['viewer_count'] as int : _viewerCount;
 
-          liveKitToken = joinData['livekit_token']?.toString() ??
-              joinData['token']?.toString() ??
-              joinData['session']?['livekit']?['token']?.toString() ??
-              '';
-          liveKitUrl = joinData['livekit_url']?.toString() ??
-              joinData['session']?['livekit']?['url']?.toString() ??
-              liveKitUrl;
+        liveKitToken = joinData['livekit_token']?.toString() ??
+            joinData['token']?.toString() ??
+            joinData['session']?['livekit']?['token']?.toString() ??
+            '';
+        liveKitUrl = joinData['livekit_url']?.toString() ??
+            joinData['session']?['livekit']?['url']?.toString() ??
+            liveKitUrl;
 
-          final agoraData = joinData['session']?['agora'] ?? joinData['agora'];
-          if (agoraData is Map) {
-            agoraAppId = agoraData['app_id']?.toString() ?? agoraAppId;
-            agoraToken = agoraData['token']?.toString() ?? '';
-            _myUid = agoraData['uid'] is int ? agoraData['uid'] : (int.tryParse(agoraData['uid']?.toString() ?? '') ?? _myUid);
-          }
+        final agoraData = joinData['session']?['agora'] ?? joinData['agora'];
+        if (agoraData is Map) {
+          agoraAppId = agoraData['app_id']?.toString() ?? agoraAppId;
+          agoraToken = agoraData['token']?.toString() ?? '';
+          _myUid = agoraData['uid'] is int ? agoraData['uid'] : (int.tryParse(agoraData['uid']?.toString() ?? '') ?? _myUid);
         }
       }
 
@@ -815,6 +835,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         await SignalingService().subscribeToLiveRoom(_activeChannelName);
       }
       _subscribeWebSocketEvents();
+      if (!widget.isHost) {
+        _startViewerStreamHealthCheck();
+      }
     } catch (e, st) {
       AppLogger.error('InitLiveRoomError', e, st);
     }
@@ -970,6 +993,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                 }
                 if (_hostUid == remoteUid && !widget.isHost) {
                   _hostUid = null;
+                  if (!_isHostOnPrivateCall) {
+                    Future.delayed(const Duration(milliseconds: 1500), () {
+                      if (mounted && !_isHostOnPrivateCall && !_isExitingEndedStream) {
+                        _verifyStreamStillActive();
+                      }
+                    });
+                  }
                 }
               });
             }
@@ -1351,14 +1381,26 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
       }
     });
 
-    // 6. Live Stream Ended
+    // 6. Live Stream Ended (Instant automatic exit for viewers)
     _streamEndedSub = signaling.onLiveStreamEnded.listen((data) {
+      if (!_matchesCurrentStream(data)) return;
       final endedId = (data['live_stream_id'] ?? data['id'] ?? data['room_id'] ?? _activeLiveId ?? widget.host.id)?.toString();
       if (endedId != null) {
         HiveCacheService.removeLiveStream(endedId);
       }
       if (mounted && !widget.isHost) {
-        _showStreamEndedDialog(data);
+        _autoExitEndedStream(message: 'Host ended the live stream.');
+      }
+    });
+
+    // 6b. Global Stream Status Changed -> catch ended broadcasts even if room channel missed it
+    _streamStatusSub = signaling.onStreamStatusChanged.listen((data) {
+      final status = (data['status'] ?? data['action'])?.toString().toLowerCase();
+      if (status == 'ended' || status == 'closed' || status == 'stopped') {
+        if (!_matchesCurrentStream(data)) return;
+        if (mounted && !widget.isHost) {
+          _autoExitEndedStream(message: 'Host ended the live stream.');
+        }
       }
     });
 
@@ -1773,33 +1815,99 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     );
   }
 
-  void _showStreamEndedDialog(Map<String, dynamic> data) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1435),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Live Stream Ended', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text(
-          'The host has concluded this live broadcast. Thank you for watching!',
-          style: TextStyle(color: Colors.white70),
+  bool _matchesCurrentStream(Map<String, dynamic> data) {
+    final endedId = (data['live_stream_id'] ?? data['id'] ?? data['room_id'] ?? data['stream_id'])?.toString();
+    final endedChannel = (data['channel_name'] ?? data['room_name'])?.toString();
+    final endedHostId = (data['host_id'] ?? data['user_id'] ?? (data['host'] is Map ? data['host']['id'] : null))?.toString();
+
+    if (endedId == null && endedChannel == null && endedHostId == null) {
+      return true;
+    }
+    final myLiveId = (_activeLiveId ?? widget.liveId)?.toString();
+    final myChannel = _activeChannelName;
+    final myHostId = widget.host.id;
+
+    return (endedId != null && myLiveId != null && endedId == myLiveId) ||
+        (endedChannel != null && myChannel.isNotEmpty && endedChannel == myChannel) ||
+        (endedHostId != null && endedHostId == myHostId);
+  }
+
+  void _startViewerStreamHealthCheck() {
+    _streamHealthTimer?.cancel();
+    _streamHealthTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || widget.isHost || _isExitingEndedStream) return;
+      _verifyStreamStillActive();
+    });
+  }
+
+  Future<void> _verifyStreamStillActive() async {
+    if (!mounted || widget.isHost || _isExitingEndedStream) return;
+    try {
+      final activeList = await LiveStreamingApiService.getActiveLiveStreams(perPage: 50);
+      if (!mounted || _isExitingEndedStream) return;
+      final myLiveId = (_activeLiveId ?? widget.liveId)?.toString();
+      final myChannel = _activeChannelName;
+      final myHostId = widget.host.id;
+
+      final stillLive = activeList.any((s) {
+        final sId = (s['id'] ?? s['live_stream_id'] ?? s['room_id'])?.toString();
+        final sCh = (s['channel_name'] ?? s['room_name'])?.toString();
+        final sHost = (s['host'] is Map ? s['host']['id'] : s['host_id'])?.toString();
+        return (myLiveId != null && myLiveId.isNotEmpty && sId == myLiveId) ||
+            (myChannel.isNotEmpty && sCh == myChannel) ||
+            (myHostId.isNotEmpty && sHost == myHostId);
+      });
+
+      if (!stillLive) {
+        _autoExitEndedStream(message: 'Live stream has ended.');
+      }
+    } catch (_) {}
+  }
+
+  void _autoExitEndedStream({String message = 'Live stream has ended.'}) {
+    if (_isExitingEndedStream || !mounted) return;
+    _isExitingEndedStream = true;
+    _streamHealthTimer?.cancel();
+
+    final endedId = _activeLiveId ?? widget.liveId;
+    final endedChannel = _activeChannelName;
+    if (endedId != null) {
+      HiveCacheService.removeLiveStream(endedId);
+    }
+    if (endedChannel.isNotEmpty) {
+      HiveCacheService.removeLiveStream(endedChannel);
+    }
+    HiveCacheService.removeLiveStream(widget.host.id);
+
+    PiPCallOverlay.hideMiniWindow();
+    unawaited(_destroyEngines());
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop({
+          'ended': true,
+          'live_id': endedId,
+          'channel_name': endedChannel,
+          'host_id': widget.host.id,
+        });
+      }
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: const Color(0xFF1E1435),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
         ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.neonPink,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.pop(context);
-            },
-            child: const Text('Exit', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
+      );
+    });
+  }
+
+  void _showStreamEndedDialog(Map<String, dynamic> data) {
+    _autoExitEndedStream(message: 'Host ended the live stream.');
   }
 
   Future<void> _checkFollowStatus() async {
@@ -1824,6 +1932,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
       }
     } catch (_) {
       if (mounted) setState(() => _isFollowing = prev);
+    }
+  }
+
+  Future<void> _handleFollowFromPopup({bool openGifts = false}) async {
+    if (!_isFollowing) {
+      setState(() => _isFollowing = true);
+      try {
+        await CallApiService.followUser(widget.host.id, source: 'live');
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _liveComments.add({
+            'user': 'System',
+            'text': '💕 You followed ${widget.host.name}!',
+            'color': const Color(0xFFFF4DB8),
+          });
+        });
+        _scrollToBottom();
+      }
+    }
+
+    if (openGifts && mounted) {
+      _addHeart();
+      InCallGiftSheet.show(
+        context,
+        receiverId: widget.host.id,
+        receiverName: widget.host.name,
+        callSessionId: _activeLiveId,
+        streamId: _activeLiveId,
+        contextType: 'live',
+        onGiftSent: (anim) => _giftAnimKey.currentState?.playGiftAnimation(anim),
+      );
     }
   }
 
@@ -1936,6 +2076,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
     if (_isGuestConnected) {
       // Prompt to leave co-host
+      bool leaveDialogHandled = false;
       final shouldLeave = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -1948,12 +2089,20 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () {
+                if (leaveDialogHandled) return;
+                leaveDialogHandled = true;
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop(false);
+              },
               child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF1744)),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                if (leaveDialogHandled) return;
+                leaveDialogHandled = true;
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop(true);
+              },
               child: const Text('Leave', style: TextStyle(color: Colors.white)),
             ),
           ],
@@ -2285,7 +2434,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         _endLiveSession();
       },
     );
-    Navigator.of(context).pop();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop();
+      }
+    });
   }
 
   Future<void> _endLiveSession() async {
@@ -2362,7 +2517,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   }
 
   void _handleExitLive() async {
+    if (_isExitingEndedStream) return;
     if (widget.isHost) {
+      bool exitDialogHandled = false;
       final shouldEnd = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -2378,7 +2535,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () {
+                if (exitDialogHandled) return;
+                exitDialogHandled = true;
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop(false);
+              },
               child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
             ),
             ElevatedButton(
@@ -2386,28 +2547,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                 backgroundColor: Colors.redAccent,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                if (exitDialogHandled) return;
+                exitDialogHandled = true;
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop(true);
+              },
               child: const Text('End Broadcast', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
       );
-      if (shouldEnd != true) return;
+      if (shouldEnd != true || _isExitingEndedStream) return;
     }
 
+    _isExitingEndedStream = true;
     // ✅ End session on backend BEFORE popping so Live tab immediately reflects ended state
     PiPCallOverlay.hideMiniWindow();
     final endedId = _activeLiveId ?? widget.liveId;
     final endedChannel = _activeChannelName;
     await _endLiveSession();
-    if (mounted) {
-      Navigator.of(context).pop({
-        'ended': true,
-        'live_id': endedId,
-        'channel_name': endedChannel,
-        'host_id': widget.host.id,
-      });
-    }
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop({
+          'ended': true,
+          'live_id': endedId,
+          'channel_name': endedChannel,
+          'host_id': widget.host.id,
+        });
+      }
+    });
   }
 
   void _sendQuickRoseGift() async {
@@ -2711,6 +2882,25 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
               // 7. Bottom Floating Action Bar: Chat + Grid/NEW + Gift + Heart Follow + Red Video Call
               _buildBottomBar(),
+
+              // 8. Auto-Popup Follow & Free Gift Overlay (appears ~3.5s after entering, auto-hides ~2s later)
+              if (_showFollowGiftPopup)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LiveFollowGiftPopup(
+                    host: widget.host,
+                    visibleDuration: const Duration(milliseconds: 2200),
+                    onFollowTap: () => _handleFollowFromPopup(openGifts: false),
+                    onFollowAndSendGiftTap: () => _handleFollowFromPopup(openGifts: true),
+                    onDismiss: () {
+                      if (mounted) {
+                        setState(() => _showFollowGiftPopup = false);
+                      }
+                    },
+                  ),
+                ),
             ],
           ),
         ),

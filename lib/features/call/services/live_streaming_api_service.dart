@@ -6,8 +6,12 @@ import '../../auth/services/auth_api_service.dart';
 
 class LiveStreamingApiService {
   /// 1. Get list of active live streams
-  /// Calls GET /api/lives/active with pagination and fallbacks
-  static Future<List<Map<String, dynamic>>> getActiveLiveStreams({int page = 1, int perPage = 20}) async {
+  /// Calls GET /api/lives/active with pagination, optional search query, and fallbacks
+  static Future<List<Map<String, dynamic>>> getActiveLiveStreams({
+    int page = 1,
+    int perPage = 20,
+    String? search,
+  }) async {
     try {
       final token = await AuthApiService.getToken();
       final headers = <String, String>{
@@ -15,7 +19,10 @@ class LiveStreamingApiService {
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
-      final queryParams = '?page=$page&per_page=$perPage';
+      final searchPart = (search != null && search.trim().isNotEmpty)
+          ? '&search=${Uri.encodeComponent(search.trim())}'
+          : '';
+      final queryParams = '?page=$page&per_page=$perPage$searchPart';
       
       final endpoints = [
         '${ApiConstants.liveActive}$queryParams',
@@ -218,6 +225,25 @@ class LiveStreamingApiService {
                   ? Map<String, dynamic>.from(decoded['data'] as Map)
                   : Map<String, dynamic>.from(decoded as Map);
             }
+            if (decoded['ended'] == true || decoded['status'] == false) {
+              return {
+                'status': false,
+                'ended': true,
+                'message': decoded['message']?.toString() ?? 'Live stream has ended.',
+              };
+            }
+          } else if (response.statusCode == 404) {
+            try {
+              final decoded = jsonDecode(response.body);
+              final msg = (decoded is Map ? decoded['message']?.toString() : null) ?? '';
+              if (decoded is Map && (decoded['ended'] == true || msg.toLowerCase().contains('ended') || msg.toLowerCase().contains('not found'))) {
+                return {
+                  'status': false,
+                  'ended': true,
+                  'message': msg.isNotEmpty ? msg : 'Live stream has ended.',
+                };
+              }
+            } catch (_) {}
           }
         } catch (_) {
           continue;

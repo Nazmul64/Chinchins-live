@@ -140,12 +140,18 @@ class SignalingService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _hostPrivateCallStatusController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _userAvailabilityController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _callMissedController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onIncomingCall => _incomingCallController.stream;
   Stream<Map<String, dynamic>> get onCallAccepted => _callAcceptedController.stream;
   Stream<Map<String, dynamic>> get onCallRejected => _callRejectedController.stream;
   Stream<Map<String, dynamic>> get onCallCancelled => _callCancelledController.stream;
   Stream<Map<String, dynamic>> get onCallEnded => _callEndedController.stream;
+  Stream<Map<String, dynamic>> get onCallMissed => _callMissedController.stream;
+  Stream<Map<String, dynamic>> get onUserAvailabilityChanged => _userAvailabilityController.stream;
   Stream<Map<String, dynamic>> get onWebRTCOffer => _offerController.stream;
   Stream<Map<String, dynamic>> get onWebRTCAnswer => _answerController.stream;
   Stream<Map<String, dynamic>> get onWebRTCICECandidate => _iceCandidateController.stream;
@@ -238,6 +244,7 @@ class SignalingService {
       await _subscribeToChannel('global-live-feed', isPrivate: false);
       await _subscribeToChannel('stream-lobby', isPrivate: false);
       await _subscribeToChannel('live-feed', isPrivate: false);
+      await _subscribeToChannel('random-discovery', isPrivate: false);
     } catch (e, st) {
       AppLogger.error('SignalingServiceInitError', e, st);
     }
@@ -435,6 +442,28 @@ class SignalingService {
         chName.contains('conversation.');
 
     if (_isDuplicateEvent(cleanName, data)) {
+      return;
+    }
+
+    // 0. RANDOM DISCOVERY REAL-TIME AVAILABILITY EVENTS
+    if (cleanName == 'user.online' ||
+        cleanName == 'user.offline' ||
+        cleanName == 'user.available' ||
+        cleanName == 'user.busy' ||
+        cleanName == 'UserAvailabilityUpdated' ||
+        cleanName.endsWith('UserAvailabilityUpdated')) {
+      _userAvailabilityController.add({
+        ...data,
+        'event': cleanName,
+      });
+      return;
+    }
+
+    // 0.5 CALL MISSED / TIMEOUT EVENT
+    if (cleanName == 'call.missed' ||
+        cleanName == 'CallMissed' ||
+        cleanName.endsWith('CallMissed')) {
+      _callMissedController.add(data);
       return;
     }
 

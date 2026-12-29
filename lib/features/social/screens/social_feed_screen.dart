@@ -600,8 +600,11 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
       return _buildEmptyFeed(isShort: false);
     }
     return RefreshIndicator(
+      color: AppColors.neonPink,
+      backgroundColor: AppColors.cardDark,
       onRefresh: _loadFeeds,
       child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         padding: const EdgeInsets.all(12),
         itemCount: _posts.length,
         itemBuilder: (context, idx) {
@@ -846,8 +849,11 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
       return _buildEmptyFeed(isShort: true);
     }
     return RefreshIndicator(
+      color: AppColors.neonPink,
+      backgroundColor: AppColors.cardDark,
       onRefresh: _loadFeeds,
       child: PageView.builder(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         scrollDirection: Axis.vertical,
         itemCount: _shorts.length,
         itemBuilder: (context, idx) {
@@ -1107,40 +1113,49 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   }
 
   Widget _buildEmptyFeed({required bool isShort}) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(isShort ? Icons.video_library_rounded : Icons.photo_library_rounded, color: AppColors.neonPink, size: 56),
-            const SizedBox(height: 12),
-            Text(
-              isShort ? 'No Short Videos Yet' : 'No Photo Posts Yet',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
+    return RefreshIndicator(
+      color: AppColors.neonPink,
+      backgroundColor: AppColors.cardDark,
+      onRefresh: _loadFeeds,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        children: [
+          SizedBox(height: MediaQuery.of(context).size.height * 0.2),
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(isShort ? Icons.video_library_rounded : Icons.photo_library_rounded, color: AppColors.neonPink, size: 56),
+                const SizedBox(height: 12),
+                Text(
+                  isShort ? 'No Short Videos Yet' : 'No Photo Posts Yet',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isShort
+                      ? 'Upload the first TikTok-style Short Video so users can React, Comment & Share!'
+                      : 'Share your first Photo Post so users can React, Comment & Share!',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  onPressed: _uploading ? null : () => _openCreateDialog(forceShort: isShort),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.neonPink,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  ),
+                  icon: Icon(isShort ? Icons.videocam_rounded : Icons.add_a_photo_rounded),
+                  label: Text(isShort ? 'Upload Short Video' : 'Create Photo Post', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              isShort
-                  ? 'Upload the first TikTok-style Short Video so users can React, Comment & Share!'
-                  : 'Share your first Photo Post so users can React, Comment & Share!',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white60, fontSize: 13),
-            ),
-            const SizedBox(height: 18),
-            ElevatedButton.icon(
-              onPressed: _uploading ? null : () => _openCreateDialog(forceShort: isShort),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.neonPink,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              ),
-              icon: Icon(isShort ? Icons.videocam_rounded : Icons.add_a_photo_rounded),
-              label: Text(isShort ? 'Upload Short Video' : 'Create Photo Post', style: const TextStyle(fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

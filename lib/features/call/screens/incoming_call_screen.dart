@@ -10,6 +10,7 @@ import '../../../core/widgets/cached_image_loader.dart';
 import '../services/call_api_service.dart';
 import '../services/call_sound_manager.dart';
 import '../services/streaming_service.dart';
+import '../../discovery/services/random_discovery_api_service.dart';
 
 class IncomingCallScreen extends StatefulWidget {
   final ModelProfile model;
@@ -49,6 +50,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   Timer? _timeoutTimer;
   StreamSubscription? _wsCancelledSub;
   StreamSubscription? _wsEndedSub;
+  StreamSubscription? _wsMissedSub;
   bool _isProcessingAction = false;
 
   @override
@@ -108,6 +110,13 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
       if (!matchesCallId && !matchesChannel) return;
       _stopRingtoneAndDismiss('Call ended by caller');
     });
+    _wsMissedSub = SignalingService().onCallMissed.listen((data) {
+      final payload = (data['data'] is Map) ? data['data'] as Map<String, dynamic> : data;
+      final dynamic evCallId = payload['call_id'] ?? payload['id'] ?? data['call_id'] ?? data['id'];
+      if (evCallId != null && widget.callId != null && evCallId.toString() == widget.callId.toString()) {
+        _stopRingtoneAndDismiss('Missed call (timeout)');
+      }
+    });
   }
 
   void _startStatusPolling() {
@@ -150,6 +159,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     _wsCancelledSub = null;
     _wsEndedSub?.cancel();
     _wsEndedSub = null;
+    _wsMissedSub?.cancel();
+    _wsMissedSub = null;
     CallSoundManager.stopRingtone();
     CallkitService.endAllCalls();
     if (mounted) {
@@ -180,6 +191,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     _wsCancelledSub = null;
     _wsEndedSub?.cancel();
     _wsEndedSub = null;
+    _wsMissedSub?.cancel();
+    _wsMissedSub = null;
     CallSoundManager.stopRingtone();
     _pulseController.dispose();
     super.dispose();
@@ -216,15 +229,18 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
     Map<String, dynamic>? acceptData;
     if (effectiveCallId != null && effectiveCallId > 0) {
-      // ?? Explicitly await POST /api/call/accept to guarantee server marks call as accepted
+      // Explicitly notify both /api/call/accept/{id} (VideoCallRequest) and legacy /api/call/accept
       try {
-        acceptData = await CallApiService.acceptCall(
-          callId: effectiveCallId,
-          channelName: widget.channelName,
-        );
-        debugPrint('[IncomingCallScreen] ? acceptCall response: $acceptData');
+        final reqAccept = await RandomDiscoveryApiService.acceptCallRequest(effectiveCallId);
+        acceptData = (reqAccept != null && reqAccept['status'] == true)
+            ? reqAccept
+            : await CallApiService.acceptCall(
+                callId: effectiveCallId,
+                channelName: widget.channelName,
+              );
+        debugPrint('[IncomingCallScreen] acceptCall response: $acceptData');
       } catch (e) {
-        debugPrint('[IncomingCallScreen] ? acceptCall error: $e');
+        debugPrint('[IncomingCallScreen] acceptCall error: $e');
       }
     }
 
@@ -260,6 +276,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
     StreamingService.isCallActive = false;
 
     if (widget.callId != null) {
+      await RandomDiscoveryApiService.rejectCallRequest(widget.callId!);
       await CallApiService.rejectCall(
         callId: widget.callId!,
         reason: 'declined',

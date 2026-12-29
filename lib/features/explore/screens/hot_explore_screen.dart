@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../../core/services/profile_api_service.dart';
+import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/livu_empty_state_card.dart';
 import '../../auth/services/auth_api_service.dart';
@@ -10,6 +12,7 @@ import '../widgets/model_grid_card.dart';
 import '../widgets/match_tab_view.dart';
 import '../widgets/live_feed_view.dart';
 import '../widgets/draggable_extra_gems_widget.dart';
+import 'live_search_screen.dart';
 import '../../profile/screens/host_profile_screen.dart';
 import '../../wallet/widgets/recharge_gems_sheet.dart';
 import '../../wallet/services/wallet_api_service.dart';
@@ -42,6 +45,8 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
   String _selectedCountryCode = 'ALL';
   String _selectedCountryName = 'All';
   String _searchQuery = '';
+  StreamSubscription? _liveEndedSub;
+  StreamSubscription? _streamStatusSub;
 
   @override
   bool get wantKeepAlive => true;
@@ -52,8 +57,8 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     // 1. Instantly populate from Hive/RAM memory cache (0.00ms delay - Zero spinner)
     final initialFeed = ProfileApiService.getCachedHomeFeed();
     if (initialFeed.isNotEmpty) {
-      _cachedHomeFeed = initialFeed;
-      _models = initialFeed;
+      _cachedHomeFeed = _sortLiveFirst(initialFeed);
+      _models = _cachedHomeFeed;
     } else if (_cachedHomeFeed.isNotEmpty) {
       _models = _cachedHomeFeed;
     } else {
@@ -64,9 +69,43 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadHomeFeed();
     });
+
+    // 3. Real-time sync: When any host starts or ends a live stream, refresh explore feed immediately
+    _liveEndedSub = SignalingService().onLiveStreamEnded.listen((_) {
+      if (mounted) _loadHomeFeed(forceNetwork: true);
+    });
+    _streamStatusSub = SignalingService().onStreamStatusChanged.listen((data) {
+      final status = (data['status'] ?? data['action'])?.toString().toLowerCase();
+      if (mounted && (status == 'live' || status == 'active' || status == 'ended' || status == 'closed' || status == 'stopped')) {
+        _loadHomeFeed(forceNetwork: true);
+      }
+    });
   }
 
-  Future<void> _loadHomeFeed() async {
+  @override
+  void dispose() {
+    _liveEndedSub?.cancel();
+    _streamStatusSub?.cancel();
+    super.dispose();
+  }
+
+  List<ModelProfile> _sortLiveFirst(List<ModelProfile> list) {
+    final live = <ModelProfile>[];
+    final online = <ModelProfile>[];
+    final others = <ModelProfile>[];
+    for (final m in list) {
+      if (m.isLive || m.activeLiveStreamId != null) {
+        live.add(m);
+      } else if (m.isOnline) {
+        online.add(m);
+      } else {
+        others.add(m);
+      }
+    }
+    return [...live, ...online, ...others];
+  }
+
+  Future<void> _loadHomeFeed({bool forceNetwork = false}) async {
     try {
       final savedUser = await AuthApiService.getSavedUser();
       ModelProfile? myProfile;
@@ -90,9 +129,10 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             email.contains('admin@');
       }
 
-      // Fast SWR Fetch
+      // Fast SWR Fetch (skipCache on manual pull-to-refresh so fresh live hosts appear at top immediately)
       await ProfileApiService.getHomeFeedSWR(
         country: _selectedCountryName != 'All' ? _selectedCountryName : null,
+        skipCache: forceNetwork,
         onResult: (liveFeed, isFromCache) {
           final List<ModelProfile> combined = [];
 
@@ -123,10 +163,11 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             ).toList();
           }
 
-          _cachedHomeFeed = filtered;
+          final sorted = _sortLiveFirst(filtered);
+          _cachedHomeFeed = sorted;
           if (mounted) {
             setState(() {
-              _models = filtered;
+              _models = sorted;
             });
           }
         },
@@ -216,49 +257,11 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
   }
 
   void _showSearchDialog() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        String tempSearch = _searchQuery;
-        return AlertDialog(
-          backgroundColor: AppColors.cardDarkElevated,
-          title: const Text('Search Streamers', style: TextStyle(color: Colors.white, fontSize: 18)),
-          content: TextField(
-            autofocus: true,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: 'Enter name or ID...',
-              hintStyle: const TextStyle(color: Colors.white54),
-              filled: true,
-              fillColor: Colors.black26,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-            onChanged: (val) => tempSearch = val,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                setState(() => _searchQuery = '');
-                Navigator.pop(context);
-                _loadHomeFeed();
-              },
-              child: const Text('Clear', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.neonPink),
-              onPressed: () {
-                setState(() => _searchQuery = tempSearch);
-                Navigator.pop(context);
-                _loadHomeFeed();
-              },
-              child: const Text('Search', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        );
-      },
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const LiveSearchScreen(),
+      ),
     );
   }
 
@@ -274,7 +277,9 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             channelName: model.liveChannelName ?? 'live_${model.id}',
           ),
         ),
-      );
+      ).then((_) {
+        if (mounted) _loadHomeFeed(forceNetwork: true);
+      });
       return;
     }
 
@@ -397,7 +402,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
         // Tab 1: Live Stream Feed
         LiveFeedView(
           models: _models,
-          onRefresh: _loadHomeFeed,
+          onRefresh: () => _loadHomeFeed(forceNetwork: true),
         ),
 
         // Tab 2: Party Rooms Screen
@@ -428,13 +433,13 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
       return RefreshIndicator(
         color: AppColors.neonPink,
         backgroundColor: AppColors.cardDark,
-        onRefresh: _loadHomeFeed,
+        onRefresh: () => _loadHomeFeed(forceNetwork: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           children: [
             SizedBox(height: MediaQuery.of(context).size.height * 0.12),
             LivUEmptyStateCard(
-              onRefresh: _loadHomeFeed,
+              onRefresh: () => _loadHomeFeed(forceNetwork: true),
             ),
           ],
         ),
@@ -444,10 +449,11 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     return RefreshIndicator(
       color: AppColors.neonPink,
       backgroundColor: AppColors.cardDark,
-      onRefresh: _loadHomeFeed,
+      onRefresh: () => _loadHomeFeed(forceNetwork: true),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: GridView.builder(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           itemCount: _models.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,

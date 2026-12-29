@@ -28,8 +28,8 @@ class WithdrawApiService {
     }
 
     final localCached = await FastApiClient.getCached(ApiConstants.withdrawInfo);
-    if (localCached is Map && localCached['status'] == true && localCached['data'] != null) {
-      _cachedWithdrawInfo = Map<String, dynamic>.from(localCached['data']);
+    if (localCached is Map && localCached['status'] == true && localCached['data'] is Map) {
+      _cachedWithdrawInfo = Map<String, dynamic>.from(localCached['data'] as Map);
       _syncWithdrawInfoInBackground();
       return _cachedWithdrawInfo;
     }

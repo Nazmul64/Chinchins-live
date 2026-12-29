@@ -1,13 +1,13 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/profile_api_service.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/livu_empty_state_card.dart';
 import '../services/match_api_service.dart';
-import '../../call/screens/random_match_screen.dart';
+import '../../call/screens/live_room_screen.dart';
+import '../../discovery/widgets/random_match_spotlight_view.dart';
 import '../../profile/screens/host_profile_screen.dart';
 
 class MatchTabView extends StatefulWidget {
@@ -19,22 +19,22 @@ class MatchTabView extends StatefulWidget {
   State<MatchTabView> createState() => _MatchTabViewState();
 }
 
-class _MatchTabViewState extends State<MatchTabView> with AutomaticKeepAliveClientMixin {
-  // Pool of all available online users
+class _MatchTabViewState extends State<MatchTabView>
+    with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
+  // Pool of all available online users from database
   List<ModelProfile> _pool = [];
 
-  // Exactly 8 card slots displayed on screen
+  // 9 slots: index 0 = center featured avatar, indices 1..8 = 8 orbiting avatars
   List<ModelProfile> _displayedSlots = [];
 
-  // Timer for smoothly swapping user photos one by one
+  late AnimationController _orbitController;
   Timer? _swapTimer;
   Timer? _apiPollTimer;
-  Timer? _counterJiggleTimer;
 
   int _currentSlotIndex = 0;
   int _poolCursor = 0;
-  int _waitingCount = 5383;
-  final Random _random = Random();
+  int _waitingCount = 0;
+  bool _isSpotlightActive = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -42,96 +42,102 @@ class _MatchTabViewState extends State<MatchTabView> with AutomaticKeepAliveClie
   @override
   void initState() {
     super.initState();
+    _orbitController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 18),
+    )..repeat();
+
     _initializePoolAndSlots();
     _fetchLiveOnlineUsers();
     _startPeriodicSwapper();
-    _startLiveCountJiggle();
   }
 
   @override
   void dispose() {
+    _orbitController.dispose();
     _swapTimer?.cancel();
     _apiPollTimer?.cancel();
-    _counterJiggleTimer?.cancel();
     super.dispose();
   }
 
   void _initializePoolAndSlots() {
-    // Start with real profiles from in-memory / local storage cache
     final basePool = ProfileApiService.getCachedHomeFeed();
     _pool = basePool.isNotEmpty ? basePool : ProfileApiService.getFallbackProfiles();
     _waitingCount = _pool.length;
+    _rebuildSlotsFromPool();
+  }
 
-    // Fill the initial 8 slots
+  void _rebuildSlotsFromPool() {
     _displayedSlots = [];
-    for (int i = 0; i < 8; i++) {
-      if (_pool.isNotEmpty) {
-        _displayedSlots.add(_pool[i % _pool.length]);
-      }
+    if (_pool.isEmpty) return;
+    for (int i = 0; i < 9; i++) {
+      _displayedSlots.add(_pool[i % _pool.length]);
     }
-    _poolCursor = 8 % max(1, _pool.length);
+    _poolCursor = 9 % math.max(1, _pool.length);
   }
 
   Future<void> _fetchLiveOnlineUsers() async {
     try {
-      // 1. Fetch real online users from Match API (/api/match/online-users or /api/match)
-      final matchData = await MatchApiService.getMatchData();
+      // 1. Fetch real online users from Match API (/api/match)
+      final matchData = await MatchApiService.getMatchData(limit: 30);
       if (matchData != null && mounted) {
         if (matchData['hosts'] is List) {
           final hostsList = (matchData['hosts'] as List)
-              .map((h) => ModelProfile.fromJson(h as Map<String, dynamic>))
+              .whereType<Map>()
+              .map((h) => ModelProfile.fromJson(Map<String, dynamic>.from(h)))
               .toList();
           if (hostsList.isNotEmpty) {
+            final dynamic rawCount =
+                matchData['waiting_count'] ?? matchData['online_count'] ?? matchData['total'];
+            final parsedCount = rawCount is int
+                ? rawCount
+                : (int.tryParse('${rawCount ?? ''}') ?? hostsList.length);
             setState(() {
               _pool = hostsList;
-              _waitingCount = (matchData['total'] is int)
-                  ? matchData['total'] as int
-                  : (matchData['waiting_count'] is int ? matchData['waiting_count'] as int : _pool.length);
-
-              _displayedSlots = [];
-              for (int i = 0; i < 8; i++) {
-                _displayedSlots.add(_pool[i % _pool.length]);
-              }
+              _waitingCount = parsedCount > 0 ? parsedCount : hostsList.length;
+              _rebuildSlotsFromPool();
             });
+            _scheduleNextPoll();
             return;
           }
         }
       }
 
-      // 2. Fallback to Home Feed API
+      // 2. Fallback to Home Feed API (real DB users)
       final liveFeed = await ProfileApiService.getHomeFeed();
       if (liveFeed.isNotEmpty && mounted) {
-        final onlineOnly = liveFeed.where((m) {
+        final filtered = liveFeed.where((m) {
           final name = m.name.toLowerCase();
           return !name.contains('admin');
         }).toList();
 
-        if (onlineOnly.isNotEmpty) {
+        if (filtered.isNotEmpty) {
           setState(() {
-            _pool = onlineOnly;
-            _waitingCount = _pool.length;
-
-            _displayedSlots = [];
-            for (int i = 0; i < 8; i++) {
-              _displayedSlots.add(_pool[i % _pool.length]);
-            }
+            _pool = filtered;
+            _waitingCount = filtered.length;
+            _rebuildSlotsFromPool();
           });
         }
       }
     } catch (_) {}
 
-    // Periodic check every 20 seconds for new online users
+    _scheduleNextPoll();
+  }
+
+  void _scheduleNextPoll() {
     _apiPollTimer?.cancel();
-    _apiPollTimer = Timer.periodic(const Duration(seconds: 20), (_) => _fetchLiveOnlineUsers());
+    _apiPollTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _fetchLiveOnlineUsers(),
+    );
   }
 
   void _startPeriodicSwapper() {
     _swapTimer?.cancel();
-    // Swap 1 avatar every 2.5 seconds with animation
-    _swapTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
-      if (!mounted || _pool.isEmpty || _displayedSlots.length < 8) return;
+    _swapTimer = Timer.periodic(const Duration(milliseconds: 2800), (_) {
+      if (!mounted || _pool.length <= 1 || _displayedSlots.length < 9) return;
 
-      const pattern = [0, 5, 2, 7, 1, 4, 3, 6];
+      const pattern = [1, 5, 3, 7, 2, 6, 4, 8, 0];
       final targetSlot = pattern[_currentSlotIndex % pattern.length];
       _currentSlotIndex++;
 
@@ -144,273 +150,468 @@ class _MatchTabViewState extends State<MatchTabView> with AutomaticKeepAliveClie
     });
   }
 
-  void _startLiveCountJiggle() {
-    // Dynamic real count tracker
-    if (mounted && _pool.isNotEmpty) {
-      setState(() {
-        _waitingCount = _pool.length;
-      });
-    }
-  }
-
   void _onSlotTapped(ModelProfile profile) {
+    if (profile.isLive || profile.activeLiveStreamId != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LiveRoomScreen(
+            host: profile,
+            isHost: false,
+            liveId: profile.activeLiveStreamId ?? profile.id,
+            channelName: profile.liveChannelName ?? 'live_${profile.id}',
+          ),
+        ),
+      );
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => HostProfileScreen(model: profile),
+        builder: (_) => HostProfileScreen(model: profile),
       ),
     );
   }
 
   void _onStartMatchingPressed() {
-    if (widget.onStartMatching != null) {
-      widget.onStartMatching!();
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const RandomMatchScreen(),
-        ),
-      );
-    }
+    setState(() {
+      _isSpotlightActive = true;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_displayedSlots.length < 8) {
-      // ⚡ 0ms Empty State — NO SPINNER EVER. Background fetch updates reactively.
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-        children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.08),
-          LivUEmptyStateCard(
-            onRefresh: () {
-              _fetchLiveOnlineUsers();
-            },
+    if (_isSpotlightActive) {
+      return RandomMatchSpotlightView(
+        initialOnlineHint: _waitingCount,
+        onExit: () {
+          if (mounted) {
+            setState(() => _isSpotlightActive = false);
+          }
+        },
+      );
+    }
+    if (_displayedSlots.length < 9) {
+      return Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF0A0422), Color(0xFF140836), Color(0xFF070217)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
           ),
-        ],
+        ),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          children: [
+            SizedBox(height: MediaQuery.of(context).size.height * 0.08),
+            LivUEmptyStateCard(
+              onRefresh: _fetchLiveOnlineUsers,
+            ),
+          ],
+        ),
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenWidth = constraints.maxWidth;
-        final horizontalPadding = 16.0;
-        final columnGap = 8.0;
-        final totalGaps = 3 * columnGap;
-        final availableWidth = screenWidth - (horizontalPadding * 2) - totalGaps;
-        final cardWidth = availableWidth / 4;
-        final cardHeight = cardWidth * 1.42;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Color(0xFF090420),
+            Color(0xFF130836),
+            Color(0xFF0B0422),
+            Color(0xFF060214),
+          ],
+          stops: [0.0, 0.38, 0.74, 1.0],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final screenWidth = constraints.maxWidth;
+          final globeStageSize = math.min(screenWidth * 0.94, 370.0);
+          final centerAvatarSize = globeStageSize * 0.34;
+          final orbitAvatarSize = globeStageSize * 0.185;
+          final orbitRadius = globeStageSize * 0.375;
 
-        return SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 8),
-            child: Column(
-              children: [
-                const SizedBox(height: 6),
+          return SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(height: 6),
 
-                // 8 Avatar Cards in 4 Staggered Columns matching Screenshot
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Column 1 (Slots 0 & 4)
-                    _buildColumn(
-                      topModel: _displayedSlots[0],
-                      bottomModel: _displayedSlots[4],
-                      width: cardWidth,
-                      height: cardHeight,
-                      topOffset: 0,
-                    ),
-                    SizedBox(width: columnGap),
+                  // 🌌 Cosmic Dotted Globe + Orbiting Neon Rings + 1 Center + 8 Orbiting Avatars
+                  SizedBox(
+                    width: globeStageSize,
+                    height: globeStageSize + 38,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Concentric Neon Purple Floor Ripples below the globe
+                        Positioned(
+                          bottom: 0,
+                          child: SizedBox(
+                            width: globeStageSize * 0.92,
+                            height: 68,
+                            child: CustomPaint(
+                              painter: _FloorRipplesPainter(),
+                            ),
+                          ),
+                        ),
 
-                    // Column 2 (Slots 1 & 5) - shifted down slightly
-                    _buildColumn(
-                      topModel: _displayedSlots[1],
-                      bottomModel: _displayedSlots[5],
-                      width: cardWidth,
-                      height: cardHeight,
-                      topOffset: 16,
-                    ),
-                    SizedBox(width: columnGap),
+                        // 3D Dotted Globe + Orbiting Rings + Floating Purple Hearts
+                        Positioned(
+                          top: 0,
+                          child: AnimatedBuilder(
+                            animation: _orbitController,
+                            builder: (context, _) {
+                              return SizedBox(
+                                width: globeStageSize,
+                                height: globeStageSize,
+                                child: CustomPaint(
+                                  painter: _CosmicGlobePainter(
+                                    progress: _orbitController.value,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
 
-                    // Column 3 (Slots 2 & 6) - shifted down a little
-                    _buildColumn(
-                      topModel: _displayedSlots[2],
-                      bottomModel: _displayedSlots[6],
-                      width: cardWidth,
-                      height: cardHeight,
-                      topOffset: 4,
-                    ),
-                    SizedBox(width: columnGap),
+                        // Floating Purple Hearts matching Screenshot 2
+                        _buildFloatingHeart(left: 24, top: 26, size: 15, opacity: 0.85),
+                        _buildFloatingHeart(right: 26, top: 10, size: 22, opacity: 0.95),
+                        _buildFloatingHeart(right: 16, top: 56, size: 10, opacity: 0.75),
+                        _buildFloatingHeart(left: 14, bottom: 72, size: 22, opacity: 0.92),
+                        _buildFloatingHeart(left: 34, bottom: 44, size: 12, opacity: 0.75),
+                        _buildFloatingHeart(right: 12, bottom: 72, size: 24, opacity: 0.92),
 
-                    // Column 4 (Slots 3 & 7) - shifted down
-                    _buildColumn(
-                      topModel: _displayedSlots[3],
-                      bottomModel: _displayedSlots[7],
-                      width: cardWidth,
-                      height: cardHeight,
-                      topOffset: 18,
-                    ),
-                  ],
-                ),
+                        // 8 Orbiting User Avatars positioned evenly around the globe
+                        ...List.generate(8, (i) {
+                          // Start at top (-90 deg) and step 45 deg clockwise
+                          final angle = (-math.pi / 2) + (i * math.pi / 4);
+                          final cx = globeStageSize / 2;
+                          final cy = globeStageSize / 2;
+                          final dx = cx + orbitRadius * math.cos(angle) - (orbitAvatarSize / 2);
+                          final dy = cy + orbitRadius * math.sin(angle) - (orbitAvatarSize / 2);
+                          final profile = _displayedSlots[i + 1];
 
-                const SizedBox(height: 38),
+                          return Positioned(
+                            left: dx,
+                            top: dy,
+                            child: _buildOrbitAvatar(
+                              profile: profile,
+                              size: orbitAvatarSize,
+                            ),
+                          );
+                        }),
 
-                // Live Number: 5383
-                Text(
-                  '$_waitingCount',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 40,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
-                    fontFamily: 'sans-serif',
-                  ),
-                ),
-                const SizedBox(height: 6),
-
-                // Subtitle: People waiting to meet you
-                Text(
-                  'People waiting to meet you',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 28),
-
-                // "Start Matching" Pill Gradient Button matching Screenshot
-                Center(
-                  child: Container(
-                    width: min(screenWidth * 0.78, 300),
-                    height: 52,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(26),
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF8A1BC7), // Vibrant Deep Violet
-                          Color(0xFFD81B60), // Vivid Magenta Pink
-                          Color(0xFFFF2A85), // Hot Neon Pink
-                        ],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF2A85).withValues(alpha: 0.4),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
+                        // Center Featured Large Circular Avatar + Pink Flame Badge 🔥
+                        Positioned(
+                          top: (globeStageSize - centerAvatarSize) / 2,
+                          child: _buildCenterFeaturedAvatar(
+                            profile: _displayedSlots[0],
+                            size: centerAvatarSize,
+                          ),
                         ),
                       ],
                     ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(26),
-                        onTap: _onStartMatchingPressed,
-                        splashColor: Colors.white24,
-                        highlightColor: Colors.white10,
-                        child: const Center(
-                          child: Text(
-                            'Start Matching',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.4,
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  // 👥 Dynamic People Count (from Database)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.people_alt_rounded,
+                        color: Colors.white,
+                        size: 32,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '$_waitingCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 40,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.0,
+                          height: 1.0,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Subtitle: People waiting to meet you
+                  Text(
+                    'People waiting to meet you',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+
+                  const SizedBox(height: 22),
+
+                  // ⚡ Start Matching > Glowing Gradient Pill CTA Button
+                  Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Soft glowing floor aura under button
+                      Positioned(
+                        bottom: -14,
+                        child: Container(
+                          width: math.min(screenWidth * 0.72, 270),
+                          height: 26,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(50),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFB5179E).withValues(alpha: 0.45),
+                                blurRadius: 28,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: math.min(screenWidth * 0.84, 330),
+                        height: 58,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30),
+                          gradient: const LinearGradient(
+                            colors: [
+                              Color(0xFF6A24F5), // Electric Royal Purple
+                              Color(0xFFB61DF0), // Vivid Neon Violet
+                              Color(0xFFFF1A9B), // Hot Pink
+                            ],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF9D17EE).withValues(alpha: 0.52),
+                              blurRadius: 22,
+                              offset: const Offset(0, 6),
+                            ),
+                            BoxShadow(
+                              color: const Color(0xFFFF1A9B).withValues(alpha: 0.35),
+                              blurRadius: 18,
+                              offset: const Offset(4, 2),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(30),
+                            onTap: _onStartMatchingPressed,
+                            splashColor: Colors.white24,
+                            highlightColor: Colors.white10,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 22),
+                              child: Row(
+                                children: [
+                                  Spacer(),
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    color: Colors.white,
+                                    size: 27,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Start Matching',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                  Spacer(),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ),
 
-                const SizedBox(height: 24),
-              ],
+                  const SizedBox(height: 28),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
-  Widget _buildColumn({
-    required ModelProfile topModel,
-    required ModelProfile bottomModel,
-    required double width,
-    required double height,
-    required double topOffset,
+  Widget _buildFloatingHeart({
+    double? left,
+    double? right,
+    double? top,
+    double? bottom,
+    required double size,
+    required double opacity,
   }) {
-    return Padding(
-      padding: EdgeInsets.only(top: topOffset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    return Positioned(
+      left: left,
+      right: right,
+      top: top,
+      bottom: bottom,
+      child: IgnorePointer(
+        child: Icon(
+          Icons.favorite_rounded,
+          size: size,
+          color: const Color(0xFFB84DFF).withValues(alpha: opacity),
+          shadows: [
+            Shadow(
+              color: const Color(0xFFD946EF).withValues(alpha: 0.7),
+              blurRadius: 12,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenterFeaturedAvatar({
+    required ModelProfile profile,
+    required double size,
+  }) {
+    return GestureDetector(
+      onTap: () => _onSlotTapped(profile),
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          _buildAvatarCard(model: topModel, width: width, height: height),
-          const SizedBox(height: 8),
-          _buildAvatarCard(model: bottomModel, width: width, height: height),
+          Container(
+            width: size,
+            height: size,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFA855F7).withValues(alpha: 0.75),
+                  blurRadius: 24,
+                  spreadRadius: 3,
+                ),
+                BoxShadow(
+                  color: const Color(0xFFEC4899).withValues(alpha: 0.35),
+                  blurRadius: 14,
+                ),
+              ],
+            ),
+            child: ClipOval(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 650),
+                child: KeyedSubtree(
+                  key: ValueKey('center_${profile.id}_${profile.avatarUrl}'),
+                  child: CachedImageLoader(
+                    imageUrl: profile.avatarUrl,
+                    fit: BoxFit.cover,
+                    width: size,
+                    height: size,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Hot Pink Flame Badge 🔥 at top-right matching Screenshot 2
+          Positioned(
+            top: 2,
+            right: 2,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFF2A85), Color(0xFFFF006E)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFF006E).withValues(alpha: 0.7),
+                    blurRadius: 10,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.local_fire_department_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildAvatarCard({
-    required ModelProfile model,
-    required double width,
-    required double height,
+  Widget _buildOrbitAvatar({
+    required ModelProfile profile,
+    required double size,
   }) {
     return GestureDetector(
-      onTap: () => _onSlotTapped(model),
+      onTap: () => _onSlotTapped(profile),
       child: Container(
-        width: width,
-        height: height,
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(2.3),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: const Color(0xFF1E162A),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.12),
-            width: 0.8,
-          ),
+          shape: BoxShape.circle,
+          color: Colors.white.withValues(alpha: 0.95),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 6,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF9333EA).withValues(alpha: 0.65),
+              blurRadius: 14,
+              spreadRadius: 1,
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(13),
+        child: ClipOval(
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 600),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) {
-              return FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.92, end: 1.0).animate(animation),
-                  child: child,
-                ),
-              );
-            },
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.9, end: 1.0).animate(anim),
+                child: child,
+              ),
+            ),
             child: KeyedSubtree(
-              key: ValueKey('${model.id}_${model.avatarUrl}'),
-              child: SizedBox(
-                width: width,
-                height: height,
-                child: CachedImageLoader(
-                  imageUrl: model.avatarUrl,
-                  fit: BoxFit.cover,
-                  width: width,
-                  height: height,
-                ),
+              key: ValueKey('orbit_${profile.id}_${profile.avatarUrl}'),
+              child: CachedImageLoader(
+                imageUrl: profile.avatarUrl,
+                fit: BoxFit.cover,
+                width: size,
+                height: size,
               ),
             ),
           ),
@@ -418,4 +619,190 @@ class _MatchTabViewState extends State<MatchTabView> with AutomaticKeepAliveClie
       ),
     );
   }
+}
+
+/// Renders the glowing 3D dotted cosmic globe + orbital neon purple/pink rings + glowing stars
+class _CosmicGlobePainter extends CustomPainter {
+  final double progress;
+
+  _CosmicGlobePainter({required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final globeRadius = size.width * 0.35;
+
+    // 1. Outer ambient violet-blue radial glow
+    final ambientPaint = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF6D28D9).withValues(alpha: 0.55),
+          const Color(0xFF4C1D95).withValues(alpha: 0.32),
+          const Color(0xFF2E1065).withValues(alpha: 0.08),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.45, 0.78, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.52));
+    canvas.drawCircle(center, size.width * 0.52, ambientPaint);
+
+    // 2. Globe sphere body with rich indigo/purple gradient
+    final spherePaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.2, -0.25),
+        radius: 0.9,
+        colors: [
+          const Color(0xFF6366F1).withValues(alpha: 0.42),
+          const Color(0xFF4338CA).withValues(alpha: 0.38),
+          const Color(0xFF2E1065).withValues(alpha: 0.65),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: globeRadius));
+    canvas.drawCircle(center, globeRadius, spherePaint);
+
+    // 3. Dotted latitude/longitude matrix on the 3D sphere (slowly rotates with progress)
+    final dotPaint = Paint()..style = PaintingStyle.fill;
+    final rotOffset = progress * math.pi * 2;
+    const latSteps = 14;
+    for (int i = 1; i < latSteps; i++) {
+      final phi = (i / latSteps) * math.pi; // 0..pi
+      final ringR = globeRadius * math.sin(phi);
+      final y = center.dy - globeRadius * math.cos(phi);
+      final dotsInRing = math.max(8, (ringR / 7).round());
+
+      for (int j = 0; j < dotsInRing; j++) {
+        final theta = (j / dotsInRing) * math.pi * 2 + rotOffset;
+        final z = math.sin(theta);
+        if (z < -0.15) continue; // back hemisphere faded/hidden
+        final x = center.dx + ringR * math.cos(theta);
+        final alpha = ((z + 0.15) / 1.15).clamp(0.12, 0.75);
+        dotPaint.color = Color.lerp(
+          const Color(0xFF818CF8),
+          const Color(0xFFE879F9),
+          (i / latSteps),
+        )!
+            .withValues(alpha: alpha * 0.65);
+        canvas.drawCircle(Offset(x, y), 1.35, dotPaint);
+      }
+    }
+
+    // 4. Glowing purple rim around the globe
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..shader = const LinearGradient(
+        colors: [
+          Color(0xFF818CF8),
+          Color(0xFFC084FC),
+          Color(0xFFE879F9),
+          Color(0xFF818CF8),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: globeRadius))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawCircle(center, globeRadius, rimPaint);
+
+    // 5. Outer orbital rings (neon purple & magenta)
+    final outerRingR = size.width * 0.415;
+    final orbitPaint1 = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = const Color(0xFFC084FC).withValues(alpha: 0.52);
+    canvas.drawCircle(center, outerRingR, orbitPaint1);
+
+    // Tilted glowing elliptical orbits
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(-0.28);
+    final ellipse1 = Rect.fromCenter(
+      center: Offset.zero,
+      width: size.width * 0.90,
+      height: size.width * 0.62,
+    );
+    canvas.drawOval(
+      ellipse1,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = const Color(0xFFD946EF).withValues(alpha: 0.45),
+    );
+    canvas.restore();
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(0.32);
+    final ellipse2 = Rect.fromCenter(
+      center: Offset.zero,
+      width: size.width * 0.88,
+      height: size.width * 0.56,
+    );
+    canvas.drawOval(
+      ellipse2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = const Color(0xFF8B5CF6).withValues(alpha: 0.40),
+    );
+    canvas.restore();
+
+    // 6. Glowing orbiting sparkle dots along the outer ring
+    for (int k = 0; k < 4; k++) {
+      final a = progress * math.pi * 2 + (k * math.pi / 2) + 0.4;
+      final ox = center.dx + outerRingR * math.cos(a);
+      final oy = center.dy + outerRingR * math.sin(a);
+
+      canvas.drawCircle(
+        Offset(ox, oy),
+        6.0,
+        Paint()
+          ..color = const Color(0xFFE879F9).withValues(alpha: 0.55)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawCircle(
+        Offset(ox, oy),
+        2.6,
+        Paint()..color = Colors.white,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CosmicGlobePainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
+
+/// Concentric neon purple perspective floor ripples below the globe
+class _FloorRipplesPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.52);
+
+    // Ambient horizontal glow
+    final bgGlow = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF9333EA).withValues(alpha: 0.42),
+          const Color(0xFF6D28D9).withValues(alpha: 0.16),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawOval(Rect.fromLTWH(0, 4, size.width, size.height - 8), bgGlow);
+
+    final radii = [0.96, 0.78, 0.60, 0.42];
+    for (int i = 0; i < radii.length; i++) {
+      final w = size.width * radii[i];
+      final h = size.height * radii[i] * 0.75;
+      final rect = Rect.fromCenter(center: center, width: w, height: h);
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = i == 1 ? 1.8 : 1.2
+        ..color = Color.lerp(
+          const Color(0xFF7C3AED),
+          const Color(0xFFE879F9),
+          i / radii.length,
+        )!
+            .withValues(alpha: 0.28 + (i * 0.12));
+      canvas.drawOval(rect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

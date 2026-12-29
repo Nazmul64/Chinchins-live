@@ -14,7 +14,7 @@ import '../../call/services/live_streaming_api_service.dart';
 
 class LiveFeedView extends StatefulWidget {
   final List<ModelProfile> models;
-  final VoidCallback onRefresh;
+  final FutureOr<void> Function() onRefresh;
 
   const LiveFeedView({
     super.key,
@@ -32,6 +32,7 @@ class _LiveFeedViewState extends State<LiveFeedView>
   bool _isLoadingStreams = false;
   late AnimationController _equalizerController;
   StreamSubscription? _liveEndedSub;
+  StreamSubscription? _streamStatusSub;
 
   @override
   bool get wantKeepAlive => true;
@@ -69,7 +70,7 @@ class _LiveFeedViewState extends State<LiveFeedView>
       }
     });
 
-    SignalingService().onStreamStatusChanged.listen((data) {
+    _streamStatusSub = SignalingService().onStreamStatusChanged.listen((data) {
       final status = (data['status'] ?? data['action'])?.toString().toLowerCase();
       if (status == 'ended' || status == 'closed' || status == 'stopped') {
         final endedId = (data['live_stream_id'] ?? data['id'] ?? data['room_id'] ?? data['stream_id'])?.toString();
@@ -97,6 +98,7 @@ class _LiveFeedViewState extends State<LiveFeedView>
   @override
   void dispose() {
     _liveEndedSub?.cancel();
+    _streamStatusSub?.cancel();
     _equalizerController.dispose();
     super.dispose();
   }
@@ -146,8 +148,10 @@ class _LiveFeedViewState extends State<LiveFeedView>
   }
 
   Future<void> _handleRefresh() async {
-    widget.onRefresh();
-    await _loadActiveStreams();
+    await Future.wait([
+      Future<void>.sync(widget.onRefresh),
+      _loadActiveStreams(),
+    ]);
   }
 
   Future<void> _startHostBroadcast() async {
@@ -283,6 +287,7 @@ class _LiveFeedViewState extends State<LiveFeedView>
         Expanded(
           child: RefreshIndicator(
             color: AppColors.neonPink,
+            backgroundColor: AppColors.cardDark,
             onRefresh: _handleRefresh,
             child: _activeStreams.isEmpty
                 ? _buildEmptyStreamsView()
@@ -353,8 +358,25 @@ class _LiveFeedViewState extends State<LiveFeedView>
               title: title,
             ),
           ),
-        ).then((_) {
-          if (mounted) _loadActiveStreams();
+        ).then((result) {
+          if (!mounted) return;
+          if (result is Map && result['ended'] == true) {
+            final endedId = result['live_id']?.toString();
+            final endedCh = result['channel_name']?.toString();
+            final endedHost = result['host_id']?.toString();
+            setState(() {
+              _activeStreams.removeWhere((s) {
+                final sId = (s['id'] ?? s['live_stream_id'] ?? s['room_id'])?.toString();
+                final sCh = (s['channel_name'] ?? s['room_name'])?.toString();
+                final sHost = (s['host'] is Map ? s['host']['id'] : s['host_id'])?.toString();
+                return (endedId != null && sId == endedId) ||
+                    (endedCh != null && endedCh.isNotEmpty && sCh == endedCh) ||
+                    (endedHost != null && sHost == endedHost);
+              });
+            });
+            HiveCacheService.saveLiveStreams(_activeStreams);
+          }
+          _loadActiveStreams();
         });
       },
       child: Container(

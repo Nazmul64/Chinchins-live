@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../call/services/call_api_service.dart';
 import '../../call/services/streaming_service.dart';
+import '../../discovery/services/random_discovery_api_service.dart';
 import '../../profile/screens/host_profile_screen.dart';
 
 class CallHistoryScreen extends StatefulWidget {
@@ -40,10 +41,25 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
 
   Future<void> _fetchCallHistory() async {
     try {
-      final logs = await CallApiService.getCallHistory();
+      final results = await Future.wait([
+        RandomDiscoveryApiService.fetchCallHistory(),
+        CallApiService.getCallHistory(),
+      ]);
+      final requestLogs = results[0];
+      final legacyLogs = results[1];
+      final seenIds = <String>{};
+      final merged = <Map<String, dynamic>>[];
+
+      for (final item in [...requestLogs, ...legacyLogs]) {
+        final key = '${item['call_id'] ?? item['id'] ?? ''}_${item['created_at'] ?? ''}';
+        if (seenIds.add(key)) {
+          merged.add(item);
+        }
+      }
+
       if (mounted) {
         setState(() {
-          _callLogs = logs;
+          _callLogs = merged;
           _isLoading = false;
         });
       }

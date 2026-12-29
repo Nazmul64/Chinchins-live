@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../main.dart';
@@ -508,7 +509,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
             _engine?.enableLocalAudio(true);
             _engine?.muteLocalAudioStream(_isAudioMuted);
             _engine?.muteAllRemoteAudioStreams(false);
-            _engine?.setEnableSpeakerphone(true);
+            if (!kIsWeb) {
+              _engine?.setEnableSpeakerphone(true).catchError((_) {});
+            }
             if (mounted) {
               setState(() {
                 _localUserJoined = true;
@@ -528,7 +531,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                 _engine?.enableLocalAudio(true);
                 _engine?.muteLocalAudioStream(_isAudioMuted);
                 _engine?.muteAllRemoteAudioStreams(false);
-                _engine?.setEnableSpeakerphone(true);
+                if (!kIsWeb) {
+                  _engine?.setEnableSpeakerphone(true).catchError((_) {});
+                }
               });
               setState(() {
                 _remoteUid = remoteUid;

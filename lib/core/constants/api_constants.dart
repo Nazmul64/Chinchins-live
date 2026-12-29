@@ -1,16 +1,16 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 class ApiConstants {
-  // Local Mode active: Chrome uses 127.0.0.1:8000, Android phone uses PC LAN IP 192.168.0.101:8000
+  // Local Mode active: Chrome uses 127.0.0.1:8000, Android phone uses PC LAN IP 192.168.0.102:8000
   static const bool isLocalMode = true;
 
   static const String liveDomain = kIsWeb
       ? 'http://127.0.0.1:8000'
-      : 'http://192.168.0.101:8000';
+      : 'http://192.168.0.102:8000';
   static const String baseUrl = '$liveDomain/api';
 
   // WebSocket / Reverb Config
-  static const String reverbHost = kIsWeb ? '127.0.0.1' : '192.168.0.101';
+  static const String reverbHost = kIsWeb ? '127.0.0.1' : '192.168.0.102';
   static const int reverbPort = 8080;
   static const String reverbScheme = 'http';
   static const String reverbKey = 'chinchins-key';
@@ -248,6 +248,20 @@ class ApiConstants {
   static String get matchStatus => '$baseUrl/match/status';
   static String get matchHosts => '$baseUrl/match/hosts';
   static String get matchStart => '$baseUrl/match/start';
+
+  // Random User Discovery & Manual Video Call System endpoints
+  static String get randomUsers => '$baseUrl/random-users';
+  static String get randomUsersRefresh => '$baseUrl/random-users/refresh';
+  static String randomUserProfile(dynamic id) => '$baseUrl/random-users/profile/$id';
+  static String userProfileById(dynamic id) => '$baseUrl/user/profile/$id';
+  static String get userAvailability => '$baseUrl/user/availability';
+  static String get callRequest => '$baseUrl/call/request';
+  static String callRequestStatus(dynamic id) => '$baseUrl/call/request-status/$id';
+  static String callRequestAccept(dynamic id) => '$baseUrl/call/accept/$id';
+  static String callRequestReject(dynamic id) => '$baseUrl/call/reject/$id';
+  static String callRequestCancel(dynamic id) => '$baseUrl/call/cancel/$id';
+  static String callRequestEnd(dynamic id) => '$baseUrl/call/end/$id';
+  static String get callRequestHistory => '$baseUrl/call/requests/history';
 
   // Profile View Notification & Auto-Callback Trigger
   static String profileView(dynamic id) => '$baseUrl/profile/$id/view';
