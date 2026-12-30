@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/game_session_api_service.dart';
 import '../screens/embedded_game_webview_screen.dart';
 import '../../ludo/screens/ludo_lobby_screen.dart';
+import '../../carrom/screens/carrom_lobby_screen.dart';
 
 /// Bigo-Style Live Room Game Launcher Bottom Sheet & Compact Embedded Overlay.
 /// Keeps LiveKit / Agora audio & video streaming running uninterrupted.
@@ -82,6 +83,20 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
           builder: (_) => LudoLobbyScreen(
             liveRoomId: widget.roomId,
             isLiveHost: widget.isHost,
+          ),
+        ),
+      );
+      return;
+    }
+    if (slug == 'carrom' || slug == 'carrom-board') {
+      Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CarromLobbyScreen(
+            contextType: 'video_live',
+            contextRoomId: widget.roomId,
+            isHost: widget.isHost,
           ),
         ),
       );

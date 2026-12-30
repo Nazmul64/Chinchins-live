@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../services/game_session_api_service.dart';
 import 'embedded_game_webview_screen.dart';
 
@@ -182,6 +183,30 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
     }
   }
 
+  Widget _buildThumbnailImage(String url, String fallbackEmoji) {
+    final cleanPath = url.split('?').first.toLowerCase();
+    if (cleanPath.endsWith('.svg')) {
+      return SvgPicture.network(
+        url,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: double.infinity,
+        placeholderBuilder: (_) => Center(
+          child: Text(fallbackEmoji, style: const TextStyle(fontSize: 42)),
+        ),
+      );
+    }
+    return Image.network(
+      url,
+      fit: BoxFit.contain,
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder: (_, __, ___) => Center(
+        child: Text(fallbackEmoji, style: const TextStyle(fontSize: 42)),
+      ),
+    );
+  }
+
   Widget _buildGameCard(Map<String, dynamic> g) {
     final caps = g['capabilities'] is Map ? Map<String, dynamic>.from(g['capabilities']) : {};
     final econ = g['economy'] is Map ? Map<String, dynamic>.from(g['economy']) : {};
@@ -209,14 +234,9 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
                   (g['thumbnail_url']?.toString().isNotEmpty ?? false)
                       ? Container(
                           color: const Color(0xFF0F172A),
-                          child: Image.network(
+                          child: _buildThumbnailImage(
                             g['thumbnail_url'].toString(),
-                            fit: BoxFit.contain,
-                            width: double.infinity,
-                            height: double.infinity,
-                            errorBuilder: (_, __, ___) => Center(
-                              child: Text(g['icon_emoji']?.toString() ?? '🎮', style: const TextStyle(fontSize: 42)),
-                            ),
+                            g['icon_emoji']?.toString() ?? '🎮',
                           ),
                         )
                       : Center(
