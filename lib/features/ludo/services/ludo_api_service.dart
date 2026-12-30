@@ -35,6 +35,7 @@ class LudoApiService {
 
   static Future<LudoRoomState?> createRoom({
     String roomType = 'public',
+    String gameMode = '4p',
     int maxPlayers = 4,
     String? liveRoomId,
     bool hostParticipates = true,
@@ -44,6 +45,7 @@ class LudoApiService {
       headers: await _headers(),
       body: jsonEncode({
         'room_type': roomType,
+        'game_mode': gameMode,
         'max_players': maxPlayers,
         if (liveRoomId != null) 'live_room_id': liveRoomId,
         'host_participates': hostParticipates,
@@ -176,6 +178,86 @@ class LudoApiService {
       return LudoRoomState.fromJson(Map<String, dynamic>.from(body['data']));
     }
     throw Exception(body is Map ? (body['message'] ?? 'Rematch failed') : 'Rematch failed');
+  }
+
+  static Future<LudoRoomState?> surrender(int roomId) async {
+    final res = await http.post(Uri.parse('$_base/rooms/$roomId/surrender'), headers: await _headers());
+    final body = jsonDecode(res.body);
+    if (res.statusCode == 200 && body is Map && body['data'] is Map) {
+      return LudoRoomState.fromJson(Map<String, dynamic>.from(body['data']));
+    }
+    throw Exception(body is Map ? (body['message'] ?? 'Surrender failed') : 'Surrender failed');
+  }
+
+  static Future<LudoRoomState?> updateMedia(int roomId, {bool? isMuted, bool? isCameraEnabled}) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$_base/rooms/$roomId/media'),
+        headers: await _headers(),
+        body: jsonEncode({
+          if (isMuted != null) 'is_muted': isMuted,
+          if (isCameraEnabled != null) 'is_camera_enabled': isCameraEnabled,
+        }),
+      );
+      final body = jsonDecode(res.body);
+      if (res.statusCode == 200 && body is Map && body['data'] is Map) {
+        return LudoRoomState.fromJson(Map<String, dynamic>.from(body['data']));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> sendChat(int roomId, String message, {String type = 'chat'}) async {
+    final res = await http.post(
+      Uri.parse('$_base/rooms/$roomId/chat'),
+      headers: await _headers(),
+      body: jsonEncode({'message': message, 'type': type}),
+    );
+    final body = jsonDecode(res.body);
+    if (res.statusCode == 200 && body is Map && body['data'] is Map) {
+      return Map<String, dynamic>.from(body['data']);
+    }
+    throw Exception(body is Map ? (body['message'] ?? 'Chat failed') : 'Chat failed');
+  }
+
+  static Future<Map<String, dynamic>> sendGift(
+    int roomId, {
+    required int giftId,
+    int? receiverId,
+    int quantity = 1,
+    bool sendToAll = false,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$_base/rooms/$roomId/gift'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'gift_id': giftId,
+        if (receiverId != null) 'receiver_id': receiverId,
+        'quantity': quantity,
+        'send_to_all': sendToAll,
+      }),
+    );
+    final body = jsonDecode(res.body);
+    if (res.statusCode == 200 && body is Map && body['data'] is Map) {
+      return Map<String, dynamic>.from(body['data']);
+    }
+    throw Exception(body is Map ? (body['message'] ?? 'Gift failed') : 'Gift failed');
+  }
+
+  static Future<void> reportPlayer(int roomId, {required int reportedUserId, required String reason, String? details}) async {
+    final res = await http.post(
+      Uri.parse('$_base/rooms/$roomId/report'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'reported_user_id': reportedUserId,
+        'reason': reason,
+        if (details != null && details.isNotEmpty) 'details': details,
+      }),
+    );
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      final body = jsonDecode(res.body);
+      throw Exception(body is Map ? (body['message'] ?? 'Report failed') : 'Report failed');
+    }
   }
 
   static Future<List<Map<String, dynamic>>> fetchLeaderboard() async {

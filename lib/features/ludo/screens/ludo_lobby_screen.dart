@@ -26,6 +26,7 @@ class _LudoLobbyScreenState extends State<LudoLobbyScreen> {
   bool _loading = true;
   bool _busy = false;
   int _selectedPlayers = 4;
+  String _selectedGameMode = '4p';
   String _selectedRoomType = 'public';
   final TextEditingController _codeCtrl = TextEditingController();
 
@@ -64,6 +65,7 @@ class _LudoLobbyScreenState extends State<LudoLobbyScreen> {
     try {
       final state = await LudoApiService.createRoom(
         roomType: widget.liveRoomId != null ? 'live_room' : _selectedRoomType,
+        gameMode: _selectedGameMode,
         maxPlayers: _selectedPlayers,
         liveRoomId: widget.liveRoomId,
       );
@@ -185,22 +187,36 @@ class _LudoLobbyScreenState extends State<LudoLobbyScreen> {
                   const Text('Create Multiplayer Room', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 12),
                   Row(
-                    children: [2, 3, 4].map((cnt) {
-                      final active = _selectedPlayers == cnt;
+                    children: [
+                      {'mode': '1v1', 'cnt': 2, 'label': '1 vs 1'},
+                      {'mode': '3p', 'cnt': 3, 'label': '3 Players'},
+                      {'mode': '4p', 'cnt': 4, 'label': '4 Players'},
+                      {'mode': '2v2', 'cnt': 4, 'label': '2v2 Team'},
+                    ].map((item) {
+                      final mode = item['mode'] as String;
+                      final cnt = item['cnt'] as int;
+                      final label = item['label'] as String;
+                      final active = _selectedGameMode == mode;
                       return Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() => _selectedPlayers = cnt),
+                          onTap: () => setState(() {
+                            _selectedGameMode = mode;
+                            _selectedPlayers = cnt;
+                          }),
                           child: Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(right: 6),
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             decoration: BoxDecoration(
                               color: active ? const Color(0xFFEC4899) : Colors.white.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(12),
+                              border: mode == '2v2' && !active
+                                  ? Border.all(color: const Color(0xFFF8C636).withValues(alpha: 0.4))
+                                  : null,
                             ),
                             child: Text(
-                              '$cnt Players',
+                              label,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
                             ),
                           ),
                         ),
