@@ -3,6 +3,8 @@ import '../services/game_session_api_service.dart';
 import '../screens/embedded_game_webview_screen.dart';
 import '../../ludo/screens/ludo_lobby_screen.dart';
 import '../../carrom/screens/carrom_lobby_screen.dart';
+import '../../live_gaming/services/live_gaming_api_service.dart';
+import '../../live_gaming/widgets/live_gaming_room_overlay.dart';
 
 /// Bigo-Style Live Room Game Launcher Bottom Sheet & Compact Embedded Overlay.
 /// Keeps LiveKit / Agora audio & video streaming running uninterrupted.
@@ -36,11 +38,13 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
   bool _loading = true;
   bool _busy = false;
 
-  // If user launches or joins a game, we render the Embedded WebView right inside this sheet
+  // If user launches or joins a game, we render the Unified LiveGamingRoomOverlay
   // so the host's live audio & video stay completely uninterrupted!
   String? _playingName;
   String? _playingUrl;
   String? _playingSessionUid;
+  Map<String, dynamic>? _selectedLiveGame;
+  Map<String, dynamic>? _liveGamingSession;
 
   @override
   void initState() {
@@ -50,15 +54,15 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final resp = await GameSessionApiService.fetchLiveRoomGames(widget.roomId);
+    final lgResp = await LiveGamingApiService.getRoomGames(widget.roomId);
     List<Map<String, dynamic>> loadedGames = [];
     Map<String, dynamic>? activeSess;
-    if (resp != null) {
-      if (resp['data'] is List) {
-        loadedGames = List<Map<String, dynamic>>.from(resp['data'].map((e) => Map<String, dynamic>.from(e)));
+    if (lgResp != null && lgResp['success'] == true) {
+      if (lgResp['games'] is List) {
+        loadedGames = List<Map<String, dynamic>>.from(lgResp['games'].map((e) => Map<String, dynamic>.from(e)));
       }
-      if (resp['active_session'] is Map) {
-        activeSess = Map<String, dynamic>.from(resp['active_session']);
+      if (lgResp['active_session'] is Map) {
+        activeSess = Map<String, dynamic>.from(lgResp['active_session']);
       }
     }
     if (loadedGames.isEmpty) {
@@ -102,30 +106,11 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
       );
       return;
     }
-    setState(() => _busy = true);
-    final modes = (game['supported_modes'] is List)
-        ? List<String>.from(game['supported_modes'].map((e) => e.toString()))
-        : <String>['shared_session'];
-    final resp = await GameSessionApiService.startLiveRoomSession(
-      roomId: widget.roomId,
-      gameId: int.tryParse(game['id'].toString()) ?? 0,
-      gameplayMode: modes.first,
-    );
-    if (!mounted) return;
-    if (resp != null && resp['status'] == true && resp['data'] is Map) {
-      final d = Map<String, dynamic>.from(resp['data']);
-      setState(() {
-        _playingName = game['name']?.toString() ?? 'Live Game';
-        _playingUrl = d['webview_url']?.toString() ?? game['launch_url']?.toString();
-        _playingSessionUid = d['session_uid']?.toString();
-        _busy = false;
-      });
-    } else {
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(resp?['message']?.toString() ?? 'Unable to launch live game')),
-      );
-    }
+    // Open unified LiveGamingRoomOverlay (Seats + Invites + Voice/Avatar Overlay + Existing Game WebView)
+    setState(() {
+      _selectedLiveGame = game;
+      _liveGamingSession = null;
+    });
   }
 
   Future<void> _viewerJoinActiveSession() async {
@@ -150,6 +135,22 @@ class _LiveRoomGameSheetBodyState extends State<_LiveRoomGameSheetBody> {
 
   @override
   Widget build(BuildContext context) {
+    if (_selectedLiveGame != null) {
+      return LiveGamingRoomOverlay(
+        roomId: widget.roomId,
+        isHost: widget.isHost,
+        game: _selectedLiveGame!,
+        existingSession: _liveGamingSession,
+        onClose: () {
+          setState(() {
+            _selectedLiveGame = null;
+            _liveGamingSession = null;
+          });
+          _load();
+        },
+      );
+    }
+
     if (_playingUrl != null && _playingUrl!.isNotEmpty) {
       return EmbeddedGameWebViewScreen(
         gameName: _playingName ?? 'Live Game',
