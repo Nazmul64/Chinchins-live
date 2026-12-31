@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
+import 'svip_points_shop_screen.dart';
 
 class SvipMembershipScreen extends StatefulWidget {
   const SvipMembershipScreen({super.key});
@@ -17,13 +19,48 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   bool _upgrading = false;
   Map<String, dynamic> _overview = {};
   List<Map<String, dynamic>> _levels = [];
+  List<Map<String, dynamic>> _banners = [];
   int _selectedLevelNumber = 1;
   String _selectedCategory = 'all'; // all, honor_identity, functional, management, exclusive_service
+  final PageController _bannerController = PageController();
+  Timer? _bannerTimer;
+  int _currentBannerPage = 0;
 
   @override
   void initState() {
     super.initState();
     _loadOverview();
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    _bannerController.dispose();
+    super.dispose();
+  }
+
+  void _startBannerAutoSlide() {
+    _bannerTimer?.cancel();
+    if (_banners.length <= 1) return;
+    _bannerTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_bannerController.hasClients || _banners.length <= 1) return;
+      final next = (_currentBannerPage + 1) % _banners.length;
+      _bannerController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  Future<void> _openPointsShop() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SvipPointsShopScreen()),
+    );
+    if (mounted) {
+      _loadOverview();
+    }
   }
 
   Future<void> _loadOverview() async {
@@ -32,17 +69,22 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     if (!mounted) return;
     final rawLevels = res['levels'] is List ? res['levels'] as List : [];
     final parsedLevels = rawLevels.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final rawBanners = res['banners'] is List ? res['banners'] as List : [];
+    final parsedBanners = rawBanners.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     final curLvl = int.tryParse('${res['current_level_number'] ?? 0}') ?? 0;
 
     setState(() {
       _overview = res;
       _levels = parsedLevels;
+      _banners = parsedBanners;
+      _currentBannerPage = 0;
       if (_levels.isNotEmpty) {
         final target = curLvl > 0 ? curLvl : 1;
         _selectedLevelNumber = parsedLevels.any((l) => l['level_number'] == target) ? target : 1;
       }
       _loading = false;
     });
+    _startBannerAutoSlide();
   }
 
   Map<String, dynamic>? get _selectedLevelData {
@@ -266,6 +308,10 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     final nextLvlName = mp['next_level_name']?.toString() ?? 'SVIP1';
 
     final sel = _selectedLevelData;
+    final bgs = _overview['backgrounds'] is Map ? _overview['backgrounds'] as Map : {};
+    final heroCardBgUrl = bgs['hero_card_bg_url']?.toString();
+    final pointsShopBgUrl = bgs['points_shop_card_bg_url']?.toString();
+    final pageBgUrl = bgs['page_bg_url']?.toString();
     final rawPrivs = sel?['privileges'] is List ? (sel!['privileges'] as List).whereType<Map>().toList() : <Map>[];
     final filteredPrivs = _selectedCategory == 'all'
         ? rawPrivs
@@ -273,15 +319,24 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF070316),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(0, -0.75),
-            radius: 1.35,
-            colors: [Color(0xFF3B1578), Color(0xFF18083A), Color(0xFF070316)],
-          ),
-        ),
-        child: SafeArea(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (pageBgUrl != null && pageBgUrl.isNotEmpty)
+            CachedImageLoader(imageUrl: pageBgUrl, width: double.infinity, height: double.infinity, fit: BoxFit.cover)
+          else
+            Container(
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -0.75),
+                  radius: 1.35,
+                  colors: [Color(0xFF3B1578), Color(0xFF18083A), Color(0xFF070316)],
+                ),
+              ),
+            ),
+          if (pageBgUrl != null && pageBgUrl.isNotEmpty)
+            Container(color: Colors.black.withValues(alpha: 0.45)),
+          SafeArea(
           child: Column(
             children: [
               // Top Bar
@@ -318,17 +373,31 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
                           children: [
+                            // 0. Dynamic Top Event Banner Slider (Image or Video from Admin)
+                            if (_banners.isNotEmpty) ...[
+                              _buildBannerSlider(),
+                              const SizedBox(height: 14),
+                            ],
+
                             // 1. Hero Membership Progress Card
                             _buildHeroCard(
                               levelName: curLvlName,
                               tierLabel: curTierLabel,
-                              badgeUrl: _overview['current_badge_icon_url']?.toString(),
+                              badgeUrl: sel?['badge_icon_url']?.toString() ?? _overview['current_badge_icon_url']?.toString(),
                               frameUrl: sel?['frame_url']?.toString() ?? _overview['current_frame_url']?.toString(),
+                              bgUrl: heroCardBgUrl,
                               curPts: curPts,
                               targetPts: targetPts,
                               remPts: remPts,
                               ratio: ratio,
                               nextLvlName: nextLvlName,
+                            ),
+                            const SizedBox(height: 14),
+
+                            // 1.5. SVIP Points Shop Banner Card with Redeem Button
+                            _buildPointsShopCard(
+                              availablePoints: int.tryParse('${_overview['available_points'] ?? mp['available_points'] ?? curPts}') ?? 0,
+                              bgUrl: pointsShopBgUrl,
                             ),
                             const SizedBox(height: 16),
 
@@ -431,6 +500,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
             ],
           ),
         ),
+        ],
       ),
     );
   }
@@ -441,11 +511,233 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     return lower.contains('.mp4') || lower.contains('.webm') || lower.contains('.mov') || lower.contains('.m4v');
   }
 
+  Widget _buildDynamicMedia(String? rawUrl, {double size = 46, double videoScale = 1.08, BoxFit fit = BoxFit.contain, bool isVideoHint = false}) {
+    final clean = (rawUrl != null && rawUrl.isNotEmpty) ? CachedImageLoader.normalize(rawUrl) : '';
+    if (clean.isEmpty) return const SizedBox.shrink();
+    if (isVideoHint || _isVideoAsset(clean)) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: buildAnimatedVideoFrameOverlay(clean, size: size, scale: videoScale),
+        ),
+      );
+    }
+    if (isGiftPlayerFormat(clean)) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: buildGiftPlayerAssetView(clean, width: size, height: size, loops: 0),
+      );
+    }
+    return CachedImageLoader(imageUrl: clean, width: size, height: size, fit: fit);
+  }
+
+  Widget _buildBannerSlider() {
+    return Column(
+      children: [
+        SizedBox(
+          height: 112,
+          child: PageView.builder(
+            controller: _bannerController,
+            itemCount: _banners.length,
+            onPageChanged: (i) => setState(() => _currentBannerPage = i),
+            itemBuilder: (_, idx) {
+              final b = _banners[idx];
+              final title = b['title']?.toString() ?? 'SVIP Exclusive Event';
+              final subtitle = b['subtitle']?.toString() ?? 'Complete Tasks, Unlock Exclusive Rewards';
+              final btnText = b['button_text']?.toString() ?? 'Go Complete';
+              final mediaUrl = b['media_url']?.toString() ?? '';
+              final cleanMedia = mediaUrl.isNotEmpty ? CachedImageLoader.normalize(mediaUrl) : '';
+              final isVideo = b['media_type'] == 'video' || _isVideoAsset(cleanMedia);
+
+              return GestureDetector(
+                onTap: _openPointsShop,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF3E1C00), Color(0xFF28104B), Color(0xFF5C2A06)],
+                    ),
+                    border: Border.all(color: const Color(0xFFFFCA28).withValues(alpha: 0.5), width: 1.2),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: cleanMedia.isNotEmpty
+                      ? (isVideo
+                          ? buildAnimatedVideoFrameOverlay(cleanMedia, size: 320, scale: 1.05)
+                          : CachedImageLoader(imageUrl: cleanMedia, width: double.infinity, height: 112, fit: BoxFit.cover))
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFFFE082),
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              if (subtitle.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(colors: [Color(0xFFFFE082), Color(0xFFD99A4E)]),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  '$btnText ›',
+                                  style: const TextStyle(color: Color(0xFF231100), fontSize: 11, fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (_banners.length > 1) ...[
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(
+              _banners.length,
+              (i) => AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: _currentBannerPage == i ? 16 : 6,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: _currentBannerPage == i ? const Color(0xFFFFCA28) : Colors.white24,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPointsShopCard({required int availablePoints, String? bgUrl}) {
+    final hasBg = bgUrl != null && bgUrl.isNotEmpty;
+    return GestureDetector(
+      onTap: _openPointsShop,
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF261348), Color(0xFF1A0D32), Color(0xFF331B06)],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFFFCA28).withValues(alpha: 0.45), width: 1.2),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            if (hasBg)
+              Positioned.fill(
+                child: CachedImageLoader(imageUrl: bgUrl, width: double.infinity, height: double.infinity, fit: BoxFit.cover),
+              ),
+            if (hasBg)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.black.withValues(alpha: 0.50), Colors.black.withValues(alpha: 0.30)],
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [
+                          const Color(0xFFFFCA28).withValues(alpha: 0.28),
+                          const Color(0xFFD97706).withValues(alpha: 0.16),
+                        ],
+                      ),
+                      border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.6)),
+                    ),
+                    child: const Icon(Icons.shopping_cart_rounded, color: Color(0xFFFFD54F), size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'SVIP Points Shop',
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          availablePoints > 0
+                              ? 'Available: $availablePoints Pts · Redeem rare outfits & props'
+                              : 'Redeem rare outfits and exclusive privileges',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFFFFE082), Color(0xFFD99A4E)]),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.35), blurRadius: 8)],
+                    ),
+                    child: const Text(
+                      'Redeem',
+                      style: TextStyle(color: Color(0xFF231100), fontWeight: FontWeight.w900, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeroCard({
     required String levelName,
     required String tierLabel,
     String? badgeUrl,
     String? frameUrl,
+    String? bgUrl,
     required int curPts,
     required int targetPts,
     required int remPts,
@@ -454,9 +746,9 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   }) {
     final cleanFrame = (frameUrl != null && frameUrl.isNotEmpty) ? CachedImageLoader.normalize(frameUrl) : '';
     final hasVideoFrame = _isVideoAsset(cleanFrame);
+    final hasBg = bgUrl != null && bgUrl.isNotEmpty;
 
     return Container(
-      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -470,7 +762,28 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
           BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.35), blurRadius: 18),
         ],
       ),
-      child: Row(
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          if (hasBg)
+            Positioned.fill(
+              child: CachedImageLoader(imageUrl: bgUrl, width: double.infinity, height: double.infinity, fit: BoxFit.cover),
+            ),
+          if (hasBg)
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.black.withValues(alpha: 0.35), Colors.black.withValues(alpha: 0.55)],
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
         children: [
           // Dynamic SVIP Emblem wrapped with Animated Flaming Crown Video Frame AROUND Outside
           SizedBox(
@@ -484,12 +797,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                   width: hasVideoFrame ? 64 : 84,
                   height: hasVideoFrame ? 64 : 84,
                   child: (badgeUrl != null && badgeUrl.isNotEmpty)
-                      ? CachedImageLoader(
-                          imageUrl: badgeUrl,
-                          width: hasVideoFrame ? 64 : 84,
-                          height: hasVideoFrame ? 64 : 84,
-                          fit: BoxFit.contain,
-                        )
+                      ? _buildDynamicMedia(badgeUrl, size: hasVideoFrame ? 64 : 84)
                       : Container(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
@@ -567,6 +875,9 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
             ),
           ),
         ],
+          ),
+        ),
+        ],
       ),
     );
   }
@@ -610,7 +921,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                     SizedBox(
                       width: 46,
                       height: 46,
-                      child: CachedImageLoader(imageUrl: badgeUrl, width: 46, height: 46, fit: BoxFit.contain),
+                      child: _buildDynamicMedia(badgeUrl, size: 46, isVideoHint: lvl['badge_media_type'] == 'video'),
                     )
                   else
                     Container(
@@ -664,6 +975,73 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     );
   }
 
+  void _showPrivilegePreview(Map priv) {
+    final enabled = priv['is_enabled'] == true;
+    final name = priv['name']?.toString() ?? 'Privilege';
+    final subtitle = priv['subtitle']?.toString() ?? '';
+    final mediaUrl = priv['media_url']?.toString() ?? '';
+    final isVideo = priv['media_type'] == 'video' || _isVideoAsset(mediaUrl);
+    final reqLvl = int.tryParse('${priv['required_level'] ?? 1}') ?? 1;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0D3D),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: enabled ? const Color(0xFFFFCA28) : Colors.white24, width: 1.3),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (mediaUrl.isNotEmpty)
+              _buildDynamicMedia(mediaUrl, size: 130, isVideoHint: isVideo)
+            else
+              Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: _privilegeIconColor(priv['icon']?.toString()).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(
+                  _privilegeIcon(priv['icon']?.toString()),
+                  color: _privilegeIconColor(priv['icon']?.toString()),
+                  size: 38,
+                ),
+              ),
+            const SizedBox(height: 12),
+            Text(name, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ],
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: enabled ? const Color(0xFF16A34A).withValues(alpha: 0.2) : Colors.white12,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: enabled ? const Color(0xFF16A34A) : Colors.white24),
+              ),
+              child: Text(
+                enabled ? '✓ Included in SVIP$_selectedLevelNumber' : '🔒 Unlocks at SVIP$reqLvl',
+                style: TextStyle(
+                  color: enabled ? const Color(0xFF4ADE80) : Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close', style: TextStyle(color: Color(0xFFFFCA28)))),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPrivilegeCard(Map priv) {
     final enabled = priv['is_enabled'] == true;
     final name = priv['name']?.toString() ?? 'Privilege';
@@ -672,82 +1050,104 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
         ? value
         : (priv['subtitle']?.toString() ?? '');
     final iconKey = priv['icon']?.toString();
+    final mediaUrl = priv['media_url']?.toString() ?? '';
+    final isVideo = priv['media_type'] == 'video' || _isVideoAsset(mediaUrl);
+    final reqLvl = int.tryParse('${priv['required_level'] ?? 1}') ?? 1;
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: enabled ? const Color(0xFF211048) : const Color(0xFF140A2C),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: enabled ? const Color(0xFF7C3AED).withValues(alpha: 0.55) : Colors.white10,
+    return GestureDetector(
+      onTap: () => _showPrivilegePreview(priv),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: enabled ? const Color(0xFF211048) : const Color(0xFF140A2C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: enabled ? const Color(0xFF7C3AED).withValues(alpha: 0.55) : Colors.white10,
+          ),
         ),
-      ),
-      child: Stack(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: _privilegeIconColor(iconKey).withValues(alpha: enabled ? 0.2 : 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  _privilegeIcon(iconKey),
-                  color: enabled ? _privilegeIconColor(iconKey) : Colors.white30,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 10),
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: enabled ? Colors.white : Colors.white54,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12.5,
+        child: Stack(
+          children: [
+            Row(
+              children: [
+                if (mediaUrl.isNotEmpty)
+                  Opacity(
+                    opacity: enabled ? 1.0 : 0.45,
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.black26,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Center(
+                        child: _buildDynamicMedia(mediaUrl, size: 42, isVideoHint: isVideo),
                       ),
                     ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: enabled ? Colors.white60 : Colors.white38, fontSize: 10),
+                  )
+                else
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: _privilegeIconColor(iconKey).withValues(alpha: enabled ? 0.2 : 0.08),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                  ],
+                    child: Icon(
+                      _privilegeIcon(iconKey),
+                      color: enabled ? _privilegeIconColor(iconKey) : Colors.white30,
+                      size: 22,
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 10),
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: enabled ? Colors.white : Colors.white54,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: enabled ? Colors.white60 : Colors.white38, fontSize: 10),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          // Top-right UNLOCKED / LOCKED pill
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: enabled ? const Color(0xFF16A34A) : Colors.white12,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                enabled ? '✓ UNLOCKED' : '🔒 LOCKED',
-                style: TextStyle(
-                  color: enabled ? Colors.white : Colors.white54,
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w900,
+              ],
+            ),
+            // Top-right UNLOCKED / LOCKED SVIP# pill
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: enabled ? const Color(0xFF16A34A) : Colors.white12,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  enabled ? '✓ UNLOCKED' : '🔒 SVIP$reqLvl',
+                  style: TextStyle(
+                    color: enabled ? Colors.white : Colors.white60,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

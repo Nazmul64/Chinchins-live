@@ -10,6 +10,9 @@ class GiftTickerSettingsModel {
   final String pkLeftColor;
   final String pkRightColor;
   final bool pkShowEmblem;
+  final double pkEmblemWidthPercent;
+  final double pkEmblemHeight;
+  final double pkAvatarSize;
   final String borderColor;
   final double borderWidth;
   final double borderRadius;
@@ -17,6 +20,8 @@ class GiftTickerSettingsModel {
   final String usernameColor;
   final String giftNameColor;
   final double bannerHeight;
+  final double bannerWidthPercent;
+  final double tickerAvatarSize;
   final int displayDurationMs;
   final int queueLimit;
   final bool comboEnabled;
@@ -34,6 +39,9 @@ class GiftTickerSettingsModel {
     this.pkLeftColor = '#E11D48',
     this.pkRightColor = '#2563EB',
     this.pkShowEmblem = true,
+    this.pkEmblemWidthPercent = 92,
+    this.pkEmblemHeight = 210,
+    this.pkAvatarSize = 48,
     this.borderColor = '#F5C451',
     this.borderWidth = 1.5,
     this.borderRadius = 24,
@@ -41,6 +49,8 @@ class GiftTickerSettingsModel {
     this.usernameColor = '#FFE47A',
     this.giftNameColor = '#FFFFFF',
     this.bannerHeight = 46,
+    this.bannerWidthPercent = 96,
+    this.tickerAvatarSize = 26,
     this.displayDurationMs = 4500,
     this.queueLimit = 20,
     this.comboEnabled = true,
@@ -60,6 +70,9 @@ class GiftTickerSettingsModel {
       pkLeftColor: (json['pk_left_color'] ?? '#E11D48').toString(),
       pkRightColor: (json['pk_right_color'] ?? '#2563EB').toString(),
       pkShowEmblem: json['pk_show_emblem'] != false && json['pk_show_emblem'] != 0,
+      pkEmblemWidthPercent: (json['pk_emblem_width_percent'] is num) ? (json['pk_emblem_width_percent'] as num).toDouble() : 92,
+      pkEmblemHeight: (json['pk_emblem_height'] is num) ? (json['pk_emblem_height'] as num).toDouble() : 210,
+      pkAvatarSize: (json['pk_avatar_size'] is num) ? (json['pk_avatar_size'] as num).toDouble() : 48,
       borderColor: (json['border_color'] ?? '#F5C451').toString(),
       borderWidth: (json['border_width'] is num) ? (json['border_width'] as num).toDouble() : 1.5,
       borderRadius: (json['border_radius'] is num) ? (json['border_radius'] as num).toDouble() : 24,
@@ -67,6 +80,8 @@ class GiftTickerSettingsModel {
       usernameColor: (json['username_color'] ?? '#FFE47A').toString(),
       giftNameColor: (json['gift_name_color'] ?? '#FFFFFF').toString(),
       bannerHeight: (json['banner_height'] is num) ? (json['banner_height'] as num).toDouble() : 46,
+      bannerWidthPercent: (json['banner_width_percent'] is num) ? (json['banner_width_percent'] as num).toDouble() : 96,
+      tickerAvatarSize: (json['ticker_avatar_size'] is num) ? (json['ticker_avatar_size'] as num).toDouble() : 26,
       displayDurationMs: (json['display_duration_ms'] is num) ? (json['display_duration_ms'] as num).toInt() : 4500,
       queueLimit: (json['queue_limit'] is num) ? (json['queue_limit'] as num).toInt() : 20,
       comboEnabled: json['combo_enabled'] != false && json['combo_enabled'] != 0,

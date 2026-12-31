@@ -8,11 +8,13 @@ import '../screens/gifts_received_screen.dart';
 class GiftsReceivedCard extends StatefulWidget {
   final String userId;
   final ModelProfile? model;
+  final String? bgImageUrl;
 
   const GiftsReceivedCard({
     super.key,
     required this.userId,
     this.model,
+    this.bgImageUrl,
   });
 
   @override
@@ -65,10 +67,10 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
   @override
   Widget build(BuildContext context) {
     final actualGifts = _giftsData?.profilePreviewGifts ?? [];
+    final hasBg = widget.bgImageUrl != null && widget.bgImageUrl!.isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [
@@ -91,7 +93,25 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
           ),
         ],
       ),
-      child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          if (hasBg)
+            Positioned.fill(
+              child: CachedImageLoader(
+                imageUrl: widget.bgImageUrl!,
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          if (hasBg)
+            Positioned.fill(
+              child: Container(color: Colors.black.withValues(alpha: 0.45)),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+            child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Header Row with "Gifts Received >" & Glowing Heart in Top-Right
@@ -201,6 +221,9 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
                 );
               },
             ),
+        ],
+      ),
+          ),
         ],
       ),
     );

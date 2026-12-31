@@ -21,6 +21,7 @@ import '../../wallet/screens/withdraw_screen.dart';
 import '../../wallet/screens/monthly_card_screen.dart';
 import '../../wallet/screens/svip_privilege_screen.dart';
 import '../../wallet/services/wallet_api_service.dart';
+import '../../wallet/services/vip_cards_api_service.dart';
 import '../../party/screens/create_room_screen.dart';
 import '../../../core/models/gift_item.dart';
 import '../../../core/services/gifts_api_service.dart';
@@ -52,6 +53,8 @@ class _MeScreenState extends State<MeScreen> {
   final ImagePicker _picker = ImagePicker();
   bool _isUploading = false;
   String _kycStatus = 'unverified';
+  String? _spendLessBannerBgUrl;
+  Map<String, String?> _profileBgs = {};
 
   @override
   void initState() {
@@ -59,9 +62,48 @@ class _MeScreenState extends State<MeScreen> {
     LocalImageCache.init();
     _loadUserProfile();
     _loadKycStatus();
+    _loadSpendLessBannerBg();
     CustomerProfileIconService.syncIconsBackground().then((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadSpendLessBannerBg() async {
+    try {
+      final data = await VipCardsApiService.getVipCards(forceRefresh: true);
+      final banner = data['banner'];
+      final rawBgs = data['profile_backgrounds'];
+      if (!mounted) return;
+      setState(() {
+        if (rawBgs is Map) {
+          _profileBgs = rawBgs.map((k, v) => MapEntry(k.toString(), v?.toString()));
+        }
+        _spendLessBannerBgUrl = _profileBgs['spend_less_banner_bg'] ??
+            (banner is Map ? banner['bg_image_url']?.toString() : null);
+      });
+    } catch (_) {}
+  }
+
+  Widget _bgCardLayer(String? bgUrl, Widget child, {double scrimAlpha = 0.44}) {
+    if (bgUrl == null || bgUrl.isEmpty) return child;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CachedImageLoader(
+            imageUrl: bgUrl,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        ),
+        Positioned.fill(
+          child: Container(
+            color: Colors.black.withValues(alpha: scrimAlpha),
+          ),
+        ),
+        child,
+      ],
+    );
   }
 
   Future<void> _loadKycStatus() async {
@@ -93,6 +135,7 @@ class _MeScreenState extends State<MeScreen> {
   }
 
   Future<void> _loadUserProfile() async {
+    _loadSpendLessBannerBg();
     // 1. Try local saved user first for 0.00ms instant rendering
     final savedUser = await AuthApiService.getSavedUser();
     if (savedUser != null && mounted) {
@@ -484,9 +527,27 @@ class _MeScreenState extends State<MeScreen> {
       gallery.add(avatar);
     }
 
+    final pageBgUrl = _profileBgs['page_bg'];
+
     return Scaffold(
       backgroundColor: AppColors.backgroundDark,
-      body: SafeArea(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (pageBgUrl != null && pageBgUrl.isNotEmpty)
+            Positioned.fill(
+              child: CachedImageLoader(
+                imageUrl: pageBgUrl,
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          if (pageBgUrl != null && pageBgUrl.isNotEmpty)
+            Positioned.fill(
+              child: Container(color: Colors.black.withValues(alpha: 0.35)),
+            ),
+          SafeArea(
         child: RefreshIndicator(
           onRefresh: _loadUserProfile,
           child: SingleChildScrollView(
@@ -674,7 +735,6 @@ class _MeScreenState extends State<MeScreen> {
                       child: GestureDetector(
                         onTap: _openRechargeSheet,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               colors: [Color(0xFF381F4B), Color(0xFF231433)],
@@ -684,43 +744,50 @@ class _MeScreenState extends State<MeScreen> {
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.3)),
                           ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Row(
+                          clipBehavior: Clip.antiAlias,
+                          child: _bgCardLayer(
+                            _profileBgs['my_gems_bg'],
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Flexible(
-                                          child: Text(
-                                            'My Gems',
-                                            style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                        const Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                'My Gems',
+                                                style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            SizedBox(width: 2),
+                                            Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 14),
+                                          ],
                                         ),
-                                        SizedBox(width: 2),
-                                        Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 14),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          '$_myGems',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                        ),
                                       ],
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '$_myGems',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _buildProfileItemIcon(
+                                    'my_gems',
+                                    size: 32,
+                                    fallbackWidget: const Text('💎', style: TextStyle(fontSize: 26)),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              _buildProfileItemIcon(
-                                'my_gems',
-                                size: 32,
-                                fallbackWidget: const Text('💎', style: TextStyle(fontSize: 26)),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -732,7 +799,6 @@ class _MeScreenState extends State<MeScreen> {
                       child: GestureDetector(
                         onTap: _openWithdrawScreen,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               colors: [Color(0xFF1F2445), Color(0xFF141730)],
@@ -742,43 +808,50 @@ class _MeScreenState extends State<MeScreen> {
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: const Color(0xFF536DFE).withValues(alpha: 0.3)),
                           ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Row(
+                          clipBehavior: Clip.antiAlias,
+                          child: _bgCardLayer(
+                            _profileBgs['beans_center_bg'],
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Flexible(
-                                          child: Text(
-                                            'Beans Center',
-                                            style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                        const Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                'Beans Center',
+                                                style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            SizedBox(width: 2),
+                                            Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 14),
+                                          ],
                                         ),
-                                        SizedBox(width: 2),
-                                        Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 14),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          '$_beans',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                        ),
                                       ],
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '$_beans',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _buildProfileItemIcon(
+                                    'beans_center',
+                                    size: 32,
+                                    fallbackWidget: const Text('🥚', style: TextStyle(fontSize: 26)),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              _buildProfileItemIcon(
-                                'beans_center',
-                                size: 32,
-                                fallbackWidget: const Text('🥚', style: TextStyle(fontSize: 26)),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -787,12 +860,11 @@ class _MeScreenState extends State<MeScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // 4. "Spend Less, Get More Gems! Update to New User Weekly Card" Banner (Matching Screenshot 4 & 5)
+                // 4. "Spend Less, Get More Gems! Update to New User Weekly Card" Banner (with Dynamic Admin Background Image)
                 GestureDetector(
                   onTap: () => _openMonthlyCardScreen(0),
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFF2C1E26), Color(0xFF1D1828)],
@@ -802,50 +874,80 @@ class _MeScreenState extends State<MeScreen> {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                     ),
-                    child: Row(
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
                       children: [
-                        _buildProfileItemIcon(
-                          'spend_less_card',
-                          size: 32,
-                          fallbackWidget: const Text('💳', style: TextStyle(fontSize: 24)),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Spend Less, Get More Gems!',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13.5,
+                        if (_spendLessBannerBgUrl != null && _spendLessBannerBgUrl!.isNotEmpty)
+                          Positioned.fill(
+                            child: CachedImageLoader(
+                              imageUrl: _spendLessBannerBgUrl!,
+                              width: double.infinity,
+                              height: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        if (_spendLessBannerBgUrl != null && _spendLessBannerBgUrl!.isNotEmpty)
+                          Positioned.fill(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Colors.black.withValues(alpha: 0.48),
+                                    Colors.black.withValues(alpha: 0.28),
+                                  ],
                                 ),
                               ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Update to New User Weekly Card',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              _buildProfileItemIcon(
+                                'spend_less_card',
+                                size: 32,
+                                fallbackWidget: const Text('💳', style: TextStyle(fontSize: 24)),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Spend Less, Get More Gems!',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Update to New User Weekly Card',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF176),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Text(
+                                  'big discount',
+                                  style: TextStyle(
+                                    color: Colors.black87,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 10.5,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF176),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Text(
-                            'big discount',
-                            style: TextStyle(
-                              color: Colors.black87,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 10.5,
-                            ),
                           ),
                         ),
                       ],
@@ -854,146 +956,162 @@ class _MeScreenState extends State<MeScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // 5. Action Menu Grid (Matching Screenshot 4 & 5: SVIP, My Bag, Gems Center, Payment details, My Level, Sign-In, Reward)
+                // 5. Action Menu Grid (with Dynamic Admin Background Image)
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1B1828),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.06), width: 0.8),
                   ),
-                  child: Column(
-                    children: [
-                      // Row 1 (SVIP, My Bag, Gems Center, Payment details)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  clipBehavior: Clip.antiAlias,
+                  child: _bgCardLayer(
+                    _profileBgs['menu_grid_bg'],
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+                      child: Column(
                         children: [
-                          _buildGridMenuItem('svip', 'SVIP', const Color(0xFFFFB300), Icons.military_tech_rounded, onTap: () => _openSvipScreen(1)),
-                          _buildGridMenuItem('my_bag', 'My Bag', const Color(0xFFE0E0E0), Icons.shopping_bag_rounded, onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (context) => const MyBagScreen()),
-                            ).then((_) => _loadUserProfile());
-                          }),
-                          _buildGridMenuItem('gems_center', 'Gems Center', const Color(0xFFFFD54F), Icons.diamond_rounded, onTap: () => _openWalletScreen(initialTabIndex: 0)),
-                          _buildGridMenuItem('payment_details', 'Payment\ndetails', const Color(0xFF90CAF9), Icons.account_balance_wallet_rounded, onTap: () => _openWalletScreen(initialTabIndex: 1)),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
+                          // Row 1 (SVIP, My Bag, Gems Center, Payment details)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _buildGridMenuItem('svip', 'SVIP', const Color(0xFFFFB300), Icons.military_tech_rounded, onTap: () => _openSvipScreen(1)),
+                              _buildGridMenuItem('my_bag', 'My Bag', const Color(0xFFE0E0E0), Icons.shopping_bag_rounded, onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (context) => const MyBagScreen()),
+                                ).then((_) => _loadUserProfile());
+                              }),
+                              _buildGridMenuItem('gems_center', 'Gems Center', const Color(0xFFFFD54F), Icons.diamond_rounded, onTap: () => _openWalletScreen(initialTabIndex: 0)),
+                              _buildGridMenuItem('payment_details', 'Payment\ndetails', const Color(0xFF90CAF9), Icons.account_balance_wallet_rounded, onTap: () => _openWalletScreen(initialTabIndex: 1)),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
 
-                      // Row 2 (My Level, Sign-In, Reward, Withdraw - Matching Screenshot 1 & 2)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: [
-                          Expanded(child: _buildGridMenuItem('my_level', 'My Level', const Color(0xFFFFB300), Icons.workspace_premium_rounded, onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => LevelProgressionScreen(
-                                  accountId: _myProfile?.effectiveAccountId,
-                                  userId: _myProfile?.id,
+                          // Row 2 (My Level, Sign-In, Reward, Withdraw - Matching Screenshot 1 & 2)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
+                              Expanded(child: _buildGridMenuItem('my_level', 'My Level', const Color(0xFFFFB300), Icons.workspace_premium_rounded, onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => LevelProgressionScreen(
+                                      accountId: _myProfile?.effectiveAccountId,
+                                      userId: _myProfile?.id,
+                                    ),
+                                  ),
+                                );
+                              })),
+                              Expanded(child: _buildGridMenuItem('sign_in', 'Sign-In', const Color(0xFFFFD54F), Icons.card_giftcard_rounded, onTap: () => _openMonthlyCardScreen(0))),
+                              Expanded(child: _buildGridMenuItem('reward', 'Reward', const Color(0xFF4DD0E1), Icons.calendar_today_rounded, onTap: () => _openMonthlyCardScreen(0))),
+                              Expanded(
+                                child: _buildGridMenuItem(
+                                  'withdraw',
+                                  'Withdraw',
+                                  const Color(0xFF10B981), // Emerald green matching Admin Panel Screenshot 1
+                                  Icons.account_balance_wallet_rounded,
+                                  onTap: _openWithdrawScreen,
                                 ),
                               ),
-                            );
-                          })),
-                          Expanded(child: _buildGridMenuItem('sign_in', 'Sign-In', const Color(0xFFFFD54F), Icons.card_giftcard_rounded, onTap: () => _openMonthlyCardScreen(0))),
-                          Expanded(child: _buildGridMenuItem('reward', 'Reward', const Color(0xFF4DD0E1), Icons.calendar_today_rounded, onTap: () => _openMonthlyCardScreen(0))),
-                          Expanded(
-                            child: _buildGridMenuItem(
-                              'withdraw',
-                              'Withdraw',
-                              const Color(0xFF10B981), // Emerald green matching Admin Panel Screenshot 1
-                              Icons.account_balance_wallet_rounded,
-                              onTap: _openWithdrawScreen,
-                            ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                    scrimAlpha: 0.48,
                   ),
                 ),
                 const SizedBox(height: 14),
 
-                // 6. Settings Menu Tile (Screenshot 4 & 5)
+                // 6. Settings Menu Tile (with Dynamic Admin Background Image)
                 Container(
                   decoration: BoxDecoration(
                     color: const Color(0xFF1B1828),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                   ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      leading: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
+                  clipBehavior: Clip.antiAlias,
+                  child: _bgCardLayer(
+                    _profileBgs['settings_bg'],
+                    Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.settings_rounded, color: Color(0xFF00E5FF), size: 22),
                         ),
-                        child: const Icon(Icons.settings_rounded, color: Color(0xFF00E5FF), size: 22),
+                        title: const Text(
+                          'Settings',
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                          );
+                        },
                       ),
-                      title: const Text(
-                        'Settings',
-                        style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const SettingsScreen()),
-                        );
-                      },
                     ),
                   ),
                 ),
                 const SizedBox(height: 14),
 
-                // 6.5. Report a Problem / Safety Feedback Tile (In-App Child Safety Compliance)
+                // 6.5. Report a Problem / Safety Feedback Tile (with Dynamic Admin Background Image)
                 Container(
                   decoration: BoxDecoration(
                     color: const Color(0xFF1B1828),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: const Color(0xFFFF5252).withValues(alpha: 0.25)),
                   ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      leading: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFF5252).withValues(alpha: 0.16),
-                          shape: BoxShape.circle,
+                  clipBehavior: Clip.antiAlias,
+                  child: _bgCardLayer(
+                    _profileBgs['report_bg'],
+                    Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF5252).withValues(alpha: 0.16),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
                         ),
-                        child: const Icon(Icons.shield_outlined, color: Color(0xFFFF5252), size: 22),
+                        title: const Text(
+                          'Report a Problem / Safety Feedback',
+                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: const Text(
+                          'Child safety & moderation support inside the app',
+                          style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+                        onTap: () {
+                          SafetyReportSheet.show(
+                            context,
+                            targetType: 'general_feedback',
+                          );
+                        },
                       ),
-                      title: const Text(
-                        'Report a Problem / Safety Feedback',
-                        style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: const Text(
-                        'Child safety & moderation support inside the app',
-                        style: TextStyle(color: Colors.white54, fontSize: 11.5),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
-                      onTap: () {
-                        SafetyReportSheet.show(
-                          context,
-                          targetType: 'general_feedback',
-                        );
-                      },
                     ),
                   ),
                 ),
                 const SizedBox(height: 14),
 
-                // 7. Gifts Received Showcase on Me Screen
+                // 7. Gifts Received Showcase on Me Screen (with Dynamic Admin Background Image)
                 GiftsReceivedCard(
                   userId: _myProfile?.effectiveAccountId ?? _myProfile?.id ?? 'me',
                   model: _myProfile,
+                  bgImageUrl: _profileBgs['gifts_received_bg'],
                 ),
                 const SizedBox(height: 16),
 
@@ -1016,6 +1134,8 @@ class _MeScreenState extends State<MeScreen> {
             ),
           ),
         ),
+      ),
+        ],
       ),
     );
   }

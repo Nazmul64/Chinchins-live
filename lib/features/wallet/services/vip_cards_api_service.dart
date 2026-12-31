@@ -16,11 +16,13 @@ class VipCardsApiService {
       return _cachedVipData!;
     }
 
-    final localCached = await FastApiClient.getCached(ApiConstants.spendLessGetMore);
-    if (localCached is Map && localCached['status'] == true && localCached['data'] is Map) {
-      _cachedVipData = Map<String, dynamic>.from(localCached['data']);
-      _syncVipCardsInBackground();
-      return _cachedVipData!;
+    if (!forceRefresh) {
+      final localCached = await FastApiClient.getCached(ApiConstants.spendLessGetMore);
+      if (localCached is Map && localCached['status'] == true && localCached['data'] is Map) {
+        _cachedVipData = Map<String, dynamic>.from(localCached['data']);
+        _syncVipCardsInBackground();
+        return _cachedVipData!;
+      }
     }
 
     final liveData = await _syncVipCardsInBackground();
@@ -91,11 +93,13 @@ class VipCardsApiService {
       return _cachedFloatingBanner!;
     }
 
-    final localCached = await FastApiClient.getCached('chinchins_floating_banner_v1');
-    if (localCached is Map && (localCached['status'] == true || localCached['success'] == true) && localCached['data'] is Map) {
-      _cachedFloatingBanner = Map<String, dynamic>.from(localCached['data']);
-      _syncFloatingBannerInBackground();
-      return _cachedFloatingBanner!;
+    if (!forceRefresh) {
+      final localCached = await FastApiClient.getCached('chinchins_floating_banner_v1');
+      if (localCached is Map && (localCached['status'] == true || localCached['success'] == true) && localCached['data'] is Map) {
+        _cachedFloatingBanner = Map<String, dynamic>.from(localCached['data']);
+        _syncFloatingBannerInBackground();
+        return _cachedFloatingBanner!;
+      }
     }
 
     final liveData = await _syncFloatingBannerInBackground();
@@ -135,14 +139,31 @@ class VipCardsApiService {
               final isEnabled = dataMap['is_enabled'] != false;
               final title = dataMap['title']?.toString() ?? 'Extra Gems';
               final subtitle = dataMap['subtitle']?.toString() ?? dataMap['tag']?.toString() ?? 'Monthly Card';
-              final rawImg = dataMap['image_url'] ?? dataMap['image'] ?? dataMap['custom_image'] ?? dataMap['icon_url'];
+              final rawMedia = dataMap['media_url'] ??
+                  dataMap['video_url'] ??
+                  dataMap['image_url'] ??
+                  dataMap['image'] ??
+                  dataMap['custom_image'] ??
+                  dataMap['icon_url'];
+              final mediaStr = rawMedia?.toString() ?? '';
+              final explicitMediaType = dataMap['media_type']?.toString().toLowerCase();
+              final lowerMedia = mediaStr.split('?').first.toLowerCase();
+              final isVideo = explicitMediaType == 'video' ||
+                  lowerMedia.endsWith('.webm') ||
+                  lowerMedia.endsWith('.mp4') ||
+                  lowerMedia.endsWith('.mov') ||
+                  lowerMedia.endsWith('.m4v') ||
+                  lowerMedia.endsWith('.ogg');
               final targetAction = dataMap['target_action']?.toString() ?? dataMap['action_type']?.toString() ?? 'OPEN_PREMIUM_VIP';
 
               final result = {
                 'is_enabled': isEnabled,
                 'title': title,
                 'subtitle': subtitle,
-                'image_url': rawImg?.toString() ?? '',
+                'image_url': mediaStr,
+                'media_url': mediaStr,
+                'video_url': isVideo ? mediaStr : '',
+                'media_type': isVideo ? 'video' : 'image',
                 'target_action': targetAction,
               };
 
@@ -588,5 +609,66 @@ class VipCardsApiService {
         },
       ],
     };
+  }
+
+  /// GET /api/vip-cards/my-items — Owned & Gifted VIP Badges, Frames, Videos & Gift Boxes
+  static Future<List<Map<String, dynamic>>> fetchMyCardItems() async {
+    try {
+      final token = await AuthApiService.getToken();
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+      final res = await http
+          .get(Uri.parse('${ApiConstants.baseUrl}/vip-cards/my-items'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['items'] is List) {
+          return (decoded['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// POST /api/vip-cards/items/{id}/equip — Equip or unequip an owned VIP Badge / Video Frame on Profile
+  static Future<Map<String, dynamic>> equipCardItem(int itemId) async {
+    try {
+      final token = await AuthApiService.getToken();
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+      final res = await http
+          .post(Uri.parse('${ApiConstants.baseUrl}/vip-cards/items/$itemId/equip'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return {'status': false, 'message': 'Unable to equip item'};
+  }
+
+  /// POST /api/vip-cards/items/{id}/gift — Gift an owned VIP Badge / Video / Gift Box to another user
+  static Future<Map<String, dynamic>> giftCardItem(int itemId, String recipientAccountId) async {
+    try {
+      final token = await AuthApiService.getToken();
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+      final res = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/vip-cards/items/$itemId/gift'),
+            headers: headers,
+            body: jsonEncode({'recipient_account_id': recipientAccountId}),
+          )
+          .timeout(const Duration(seconds: 8));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return {'status': false, 'message': 'Unable to gift item'};
   }
 }

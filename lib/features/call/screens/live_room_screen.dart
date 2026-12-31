@@ -36,14 +36,13 @@ import '../../live_gift_ticker/widgets/live_gift_ticker.dart';
 import '../widgets/host_on_call_photo_carousel.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
-import '../../cohost/widgets/cohost_vs_animation_overlay.dart';
 import '../../games/widgets/live_room_game_sheet.dart';
 import '../widgets/live_room_discovery_sheets.dart';
 import '../widgets/live_follow_gift_popup.dart';
 import 'video_call_screen.dart';
 
-/// Auto-hiding Animated VS Overlay when Co-Host / PK connects (Admin-configurable PK emblem & colors)
-class CoHostVSBanner extends StatelessWidget {
+/// Auto-hiding Animated VS Overlay when Co-Host / PK connects (auto-hides after 2 seconds)
+class CoHostVSBanner extends StatefulWidget {
   final String hostName;
   final String guestName;
   final String? hostAvatar;
@@ -52,6 +51,9 @@ class CoHostVSBanner extends StatelessWidget {
   final Color leftColor;
   final Color rightColor;
   final bool showEmblem;
+  final double pkWidthPercent;
+  final double pkHeight;
+  final double pkAvatarSize;
 
   const CoHostVSBanner({
     super.key,
@@ -63,7 +65,32 @@ class CoHostVSBanner extends StatelessWidget {
     this.leftColor = const Color(0xFFE11D48),
     this.rightColor = const Color(0xFF2563EB),
     this.showEmblem = true,
+    this.pkWidthPercent = 92,
+    this.pkHeight = 210,
+    this.pkAvatarSize = 48,
   });
+
+  @override
+  State<CoHostVSBanner> createState() => _CoHostVSBannerState();
+}
+
+class _CoHostVSBannerState extends State<CoHostVSBanner> {
+  bool _visible = true;
+  Timer? _autoHideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoHideTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _visible = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoHideTimer?.cancel();
+    super.dispose();
+  }
 
   bool _isRasterImage(String? url) {
     if (url == null || url.isEmpty) return false;
@@ -77,57 +104,134 @@ class CoHostVSBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!showEmblem) return const SizedBox.shrink();
-    if (_isRasterImage(pkMediaUrl)) {
-      return IgnorePointer(
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Image.network(
-              pkMediaUrl!,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => CohostVsAnimationOverlay(
-                hostAName: hostName,
-                hostBName: guestName,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildSideUser(hostName, hostAvatar, leftColor),
-                  _buildSideUser(guestName, guestAvatar, rightColor),
+    if (!widget.showEmblem || !_visible) return const SizedBox.shrink();
+    return SizedBox.expand(
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _visible ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 320),
+          child: Container(
+            color: const Color(0xEE0D071B),
+            alignment: Alignment.center,
+            child: Container(
+              width: MediaQuery.of(context).size.width * (widget.pkWidthPercent / 100.0).clamp(0.5, 1.0),
+              height: widget.pkHeight.clamp(120.0, 420.0),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  colors: [
+                    widget.leftColor.withValues(alpha: 0.95),
+                    const Color(0xFF1A0F2E).withValues(alpha: 0.95),
+                    widget.rightColor.withValues(alpha: 0.95),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                border: Border.all(color: const Color(0xFFFFE47A), width: 1.8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    blurRadius: 24,
+                    spreadRadius: 4,
+                  ),
                 ],
               ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (_isRasterImage(widget.pkMediaUrl))
+                      Positioned.fill(
+                        child: Image.network(
+                          widget.pkMediaUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+
+                    // Top PK Wings Crest
+                    Positioned(
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFD54F), Color(0xFFFF6D00)],
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Colors.white, width: 1.2),
+                        ),
+                        child: const Text(
+                          '⚡ PK BATTLE ⚡',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Both Joined Users' Profile Pictures & Names INSIDE the PK Frame right next to VS
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 34, 22, 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: _buildSideUser(widget.hostName, widget.hostAvatar, const Color(0xFFFFE47A)),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(
+                              'VS',
+                              style: TextStyle(
+                                color: Color(0xFFFFD54F),
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                fontStyle: FontStyle.italic,
+                                shadows: [
+                                  Shadow(color: Colors.black87, blurRadius: 8, offset: Offset(0, 2)),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildSideUser(widget.guestName, widget.guestAvatar, const Color(0xFF38BDF8)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ],
+          ),
         ),
-      );
-    }
-    return CohostVsAnimationOverlay(
-      hostAName: hostName,
-      hostBName: guestName,
+      ),
     );
   }
 
   Widget _buildSideUser(String name, String? avatar, Color ringColor) {
+    final sz = widget.pkAvatarSize.clamp(28.0, 96.0);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 46,
-          height: 46,
+          width: sz,
+          height: sz,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             border: Border.all(color: ringColor, width: 2),
           ),
           child: ClipOval(
             child: (avatar != null && avatar.isNotEmpty)
-                ? CachedImageLoader(imageUrl: avatar, width: 46, height: 46, fit: BoxFit.cover)
-                : const CircleAvatar(
+                ? CachedImageLoader(imageUrl: avatar, width: sz, height: sz, fit: BoxFit.cover)
+                : CircleAvatar(
                     backgroundColor: Colors.black54,
-                    child: Icon(Icons.person, color: Colors.white, size: 22),
+                    child: Icon(Icons.person, color: Colors.white, size: sz * 0.48),
                   ),
           ),
         ),
@@ -4404,6 +4508,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                         leftColor: GiftTickerSettingsModel.parseHex(cfg.pkLeftColor, const Color(0xFFE11D48)),
                         rightColor: GiftTickerSettingsModel.parseHex(cfg.pkRightColor, const Color(0xFF2563EB)),
                         showEmblem: cfg.pkShowEmblem,
+                        pkWidthPercent: cfg.pkEmblemWidthPercent,
+                        pkHeight: cfg.pkEmblemHeight,
+                        pkAvatarSize: cfg.pkAvatarSize,
                       );
                     },
                   ),

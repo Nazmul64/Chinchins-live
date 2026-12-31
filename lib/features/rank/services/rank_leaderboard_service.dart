@@ -302,4 +302,50 @@ class RankLeaderboardService {
     }
     return {'status': false, 'message': 'Renewal failed'};
   }
+
+  /// GET /api/svip/shop — SVIP Points Shop items, available points & redemption history
+  static Future<Map<String, dynamic>> fetchSvipShop({String? category}) async {
+    try {
+      final headers = await _getHeaders();
+      final qp = <String, String>{};
+      if (category != null && category.isNotEmpty && category != 'all') {
+        qp['category'] = category.toLowerCase();
+      }
+      final uri = Uri.parse('${ApiConstants.baseUrl}/svip/shop')
+          .replace(queryParameters: qp.isEmpty ? null : qp);
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchSvipShop error: $e');
+    }
+    return {
+      'status': false,
+      'available_points': 0,
+      'current_level_number': 0,
+      'items': <dynamic>[],
+      'redemptions': <dynamic>[],
+    };
+  }
+
+  /// POST /api/svip/shop/redeem — Redeem an SVIP Points Shop item
+  static Future<Map<String, dynamic>> redeemSvipShopItem(int itemId) async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/svip/shop/redeem'),
+            headers: headers,
+            body: jsonEncode({'item_id': itemId}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] redeemSvipShopItem error: $e');
+    }
+    return {'status': false, 'message': 'Redemption failed'};
+  }
 }

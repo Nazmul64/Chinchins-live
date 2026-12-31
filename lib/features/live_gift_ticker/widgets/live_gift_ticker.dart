@@ -72,7 +72,8 @@ class LiveGiftTickerController extends ChangeNotifier {
 
   void _armHideTimer() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(Duration(milliseconds: _settings.displayDurationMs), () {
+    final ms = _settings.displayDurationMs.clamp(1500, 2000);
+    _hideTimer = Timer(Duration(milliseconds: ms), () {
       if (_queue.isNotEmpty) {
         _showEvent(_queue.removeFirst());
       } else {
@@ -190,11 +191,13 @@ class _LiveGiftTickerState extends State<LiveGiftTicker> with SingleTickerProvid
                 );
             }
           },
-          child: Container(
+          child: Center(
             key: ValueKey('${event.transactionUuid}_${event.quantity}'),
-            height: settings.bannerHeight.clamp(38.0, 72.0),
-            margin: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
+            child: FractionallySizedBox(
+              widthFactor: (settings.bannerWidthPercent / 100.0).clamp(0.5, 1.0),
+              child: Container(
+                height: settings.bannerHeight.clamp(32.0, 120.0),
+                decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(settings.borderRadius),
               border: Border.all(color: borderColor, width: settings.borderWidth),
               gradient: LinearGradient(
@@ -250,53 +253,54 @@ class _LiveGiftTickerState extends State<LiveGiftTicker> with SingleTickerProvid
                     },
                   ),
 
-                  // Ticker foreground content
+                  // Ticker foreground content (kept strictly inside frame; short initial for sender name)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Row(
                       children: [
-                        // Sender Avatar
-                        _buildAvatar(event.senderAvatar, event.senderUsername, borderColor),
-                        const SizedBox(width: 7),
+                        // Sender Avatar (dynamic size from Admin)
+                        _buildAvatar(event.senderAvatar, event.senderUsername, borderColor, settings.tickerAvatarSize.clamp(16.0, 48.0)),
+                        const SizedBox(width: 6),
 
-                        // Sender + Action + Receiver/Gift Text
+                        // Sender Initial + Action + Gift Text
                         Expanded(
                           child: Row(
                             children: [
-                              Flexible(
-                                child: Text(
-                                  event.senderUsername,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: usernameColor,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12.5,
-                                    shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
-                                  ),
+                              Text(
+                                event.senderUsername.trim().isNotEmpty
+                                    ? event.senderUsername.trim()[0].toUpperCase()
+                                    : 'U',
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: usernameColor,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12.5,
+                                  shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
                                 ),
                               ),
                               Text(
-                                ' Send ',
+                                ' Sent ',
                                 style: TextStyle(
                                   color: textColor,
                                   fontWeight: FontWeight.w600,
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                 ),
                               ),
                               if (event.receiverAvatar != null && event.receiverAvatar!.isNotEmpty) ...[
                                 _buildMiniAvatar(event.receiverAvatar!, event.receiverUsername),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                               ],
                               Flexible(
                                 child: Text(
-                                  event.receiverUsername.isNotEmpty ? event.receiverUsername : event.giftName,
+                                  event.receiverUsername.isNotEmpty
+                                      ? event.receiverUsername.trim()[0].toUpperCase()
+                                      : event.giftName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: giftNameColor,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     shadows: const [Shadow(color: Colors.black54, blurRadius: 3)],
                                   ),
                                 ),
@@ -304,7 +308,7 @@ class _LiveGiftTickerState extends State<LiveGiftTicker> with SingleTickerProvid
                             ],
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
 
                         // Gift Icon
                         _buildGiftIcon(event.giftImage),
@@ -331,26 +335,32 @@ class _LiveGiftTickerState extends State<LiveGiftTicker> with SingleTickerProvid
                           ),
                         ),
 
-                        // Optional "Go" button
+                        // Optional "Go" button (bigger, crisp pill inside the ticker frame)
                         if (settings.showGoButton && widget.onGoTap != null && (event.targetRoomId ?? '').isNotEmpty) ...[
-                          const SizedBox(width: 7),
+                          const SizedBox(width: 6),
                           GestureDetector(
                             onTap: () => widget.onGoTap?.call(event.targetRoomId!),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
                                   colors: [Color(0xFF00D4FF), Color(0xFF007BFF)],
                                 ),
                                 borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: Colors.white70, width: 0.8),
+                                border: Border.all(color: Colors.white, width: 1.0),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF007BFF).withValues(alpha: 0.45),
+                                    blurRadius: 6,
+                                  ),
+                                ],
                               ),
                               child: const Text(
                                 'Go',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w900,
                                 ),
                               ),
                             ),
@@ -362,17 +372,19 @@ class _LiveGiftTickerState extends State<LiveGiftTicker> with SingleTickerProvid
                 ],
               ),
             ),
+              ),
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildAvatar(String? url, String name, Color borderColor) {
+  Widget _buildAvatar(String? url, String name, Color borderColor, double size) {
     final hasValid = _isRasterImageUrl(url);
     return Container(
-      width: 30,
-      height: 30,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(color: borderColor, width: 1.5),

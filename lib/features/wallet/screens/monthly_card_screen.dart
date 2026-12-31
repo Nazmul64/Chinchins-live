@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/vip_cards_api_service.dart';
 import '../services/wallet_api_service.dart';
 import 'deposit_screen.dart';
@@ -21,11 +24,16 @@ class MonthlyCardScreen extends StatefulWidget {
 class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProviderStateMixin {
   TabController? _tabController;
   List<Map<String, dynamic>> _cards = [];
+  List<Map<String, dynamic>> _sliders = [];
+  List<Map<String, dynamic>> _myItems = [];
   bool _isLoading = false;
   bool _isActionInProgress = false;
   int _userGems = 0;
 
   Timer? _countdownTimer;
+  Timer? _sliderTimer;
+  final PageController _sliderController = PageController();
+  int _currentSlide = 0;
   int _remainingSeconds = 604740; // Default 7 days
 
   @override
@@ -116,13 +124,17 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
 
   Future<void> _loadCardsAndSession() async {
     final balanceData = await WalletApiService.getWalletBalance().catchError((_) => null);
-    final vipData = await VipCardsApiService.getVipCards().catchError((_) => <String, dynamic>{});
+    final vipData = await VipCardsApiService.getVipCards(forceRefresh: true).catchError((_) => <String, dynamic>{});
     final subData = await VipCardsApiService.getMySubscriptions().catchError((_) => null);
 
     if (!mounted) return;
 
     final rawCards = vipData['cards'] as List? ?? [];
+    final rawSliders = vipData['sliders'] as List? ?? [];
+    final rawMyItems = vipData['my_items'] as List? ?? [];
     List<Map<String, dynamic>> parsedCards = rawCards.map((c) => Map<String, dynamic>.from(c)).toList();
+    final parsedSliders = rawSliders.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    final parsedItems = rawMyItems.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     if (parsedCards.isEmpty) {
       parsedCards = _getDefaultMonthlyCards();
     }
@@ -169,9 +181,235 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
 
     setState(() {
       _cards = parsedCards;
+      _sliders = parsedSliders;
+      _myItems = parsedItems;
+      _currentSlide = 0;
       _userGems = coinsVal is int ? coinsVal : (int.tryParse(coinsVal.toString()) ?? 0);
       _isLoading = false;
     });
+    _startSliderAutoPlay();
+  }
+
+  void _startSliderAutoPlay() {
+    _sliderTimer?.cancel();
+    if (_sliders.length <= 1) return;
+    _sliderTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_sliderController.hasClients || _sliders.length <= 1) return;
+      final next = (_currentSlide + 1) % _sliders.length;
+      _sliderController.animateToPage(next, duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
+    });
+  }
+
+  bool _isVideoUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    return lower.contains('.mp4') || lower.contains('.webm') || lower.contains('.mov') || lower.contains('.m4v');
+  }
+
+  Widget _buildCardMedia(String? rawUrl, {double size = 48, BoxFit fit = BoxFit.contain, bool isVideoHint = false}) {
+    final clean = (rawUrl != null && rawUrl.isNotEmpty) ? CachedImageLoader.normalize(rawUrl) : '';
+    if (clean.isEmpty) return const SizedBox.shrink();
+    if (isVideoHint || _isVideoUrl(clean)) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: buildAnimatedVideoFrameOverlay(clean, size: size, scale: 1.05),
+        ),
+      );
+    }
+    if (isGiftPlayerFormat(clean)) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: buildGiftPlayerAssetView(clean, width: size, height: size, loops: 0),
+      );
+    }
+    return CachedImageLoader(imageUrl: clean, width: size, height: size, fit: fit);
+  }
+
+  Future<void> _openMyStockSheet() async {
+    final items = await VipCardsApiService.fetchMyCardItems();
+    if (!mounted) return;
+    setState(() => _myItems = items);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF150B2E),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.inventory_2_rounded, color: AppColors.gemYellow, size: 22),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'My VIP Stock (Equip or Gift)',
+                        style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white60),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_myItems.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 28),
+                    child: Center(
+                      child: Text(
+                        'Buy a Monthly/Weekly Card or receive a Gift to see your VIP Badges, Videos & Gift Boxes here!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white54, fontSize: 12.5),
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 340,
+                    child: ListView.separated(
+                      itemCount: _myItems.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final it = _myItems[idx];
+                        final int itemId = int.tryParse('${it['id'] ?? 0}') ?? 0;
+                        final bool equipped = it['is_equipped'] == true;
+                        final String title = it['title']?.toString() ?? 'VIP Item';
+                        final String? fromName = it['from_name']?.toString();
+                        final String? mediaUrl = it['media_url']?.toString();
+                        final bool isVid = it['media_type'] == 'video' || _isVideoUrl(mediaUrl);
+
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF211240),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: equipped ? AppColors.onlineGreen : Colors.white12),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(12)),
+                                child: (mediaUrl != null && mediaUrl.isNotEmpty)
+                                    ? Center(child: _buildCardMedia(mediaUrl, size: 48, isVideoHint: isVid))
+                                    : const Icon(Icons.workspace_premium_rounded, color: AppColors.gemYellow, size: 28),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                                    if (fromName != null && fromName.isNotEmpty)
+                                      Text('🎁 Gifted by $fromName', style: const TextStyle(color: Color(0xFF67E8F9), fontSize: 10.5))
+                                    else
+                                      Text(it['tag']?.toString() ?? 'In Stock', style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
+                                  ],
+                                ),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: equipped ? Colors.grey.shade700 : AppColors.onlineGreen,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () async {
+                                  final res = await VipCardsApiService.equipCardItem(itemId);
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(res['message']?.toString() ?? 'Updated')),
+                                  );
+                                  final refreshed = await VipCardsApiService.fetchMyCardItems();
+                                  if (mounted) {
+                                    setState(() => _myItems = refreshed);
+                                    setSheetState(() {});
+                                  }
+                                },
+                                child: Text(equipped ? 'Equipped' : 'Use', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              ),
+                              const SizedBox(width: 6),
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: AppColors.gemYellow),
+                                  foregroundColor: AppColors.gemYellow,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                ),
+                                onPressed: () => _showGiftItemDialog(itemId, title, () async {
+                                  final refreshed = await VipCardsApiService.fetchMyCardItems();
+                                  if (mounted) {
+                                    setState(() => _myItems = refreshed);
+                                    setSheetState(() {});
+                                  }
+                                }),
+                                child: const Text('Gift', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showGiftItemDialog(int itemId, String title, VoidCallback onGifted) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0D3D),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: AppColors.gemYellow)),
+        title: Text('🎁 Gift "$title"', style: const TextStyle(color: AppColors.gemYellow, fontSize: 16, fontWeight: FontWeight.w800)),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            labelText: 'Recipient User ID / Account ID',
+            labelStyle: TextStyle(color: Colors.white70),
+            hintText: 'e.g. 11007708',
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gemYellow, foregroundColor: Colors.black),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send Gift', style: TextStyle(fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || ctrl.text.trim().isEmpty) return;
+    final res = await VipCardsApiService.giftCardItem(itemId, ctrl.text.trim());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ?? 'Gift sent!'),
+        backgroundColor: res['status'] == true ? AppColors.onlineGreen : Colors.redAccent,
+      ),
+    );
+    if (res['status'] == true) onGifted();
   }
 
   void _openDepositForCard(Map<String, dynamic> card) {
@@ -500,6 +738,8 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _sliderTimer?.cancel();
+    _sliderController.dispose();
     _tabController?.dispose();
     super.dispose();
   }
@@ -527,6 +767,11 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
           style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.inventory_2_rounded, color: AppColors.gemYellow, size: 22),
+            tooltip: 'My Stock & Gifts',
+            onPressed: _openMyStockSheet,
+          ),
           IconButton(
             icon: const Icon(Icons.help_outline_rounded, color: Colors.white70, size: 22),
             onPressed: _showRulesDialog,
@@ -615,6 +860,18 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
       accentColor = const Color(0xFFFF4081);
     }
 
+    final String? cardBgUrl = card['bg_image_full_url']?.toString();
+    final String? cardAnimUrl = card['animation_full_url']?.toString();
+    final String? cardIconUrl = card['icon_full_url']?.toString();
+    final String? primaryBadgeMedia = (cardAnimUrl != null && cardAnimUrl.isNotEmpty)
+        ? cardAnimUrl
+        : (card['icon_url'] != null && card['icon_url'].toString().isNotEmpty ? cardIconUrl : null);
+    final bool hasCardBg = cardBgUrl != null && cardBgUrl.isNotEmpty;
+
+    final List<Map<String, dynamic>> cardSliders = (card['sliders'] is List && (card['sliders'] as List).isNotEmpty)
+        ? (card['sliders'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : _sliders;
+
     return Stack(
       children: [
         SingleChildScrollView(
@@ -623,12 +880,58 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. HERO CARD BANNER
+              // 0. PER-CARD DYNAMIC IMAGE/VIDEO SLIDER UNDER MONTHLY & WEEKLY CARD TABS
+              if (cardSliders.isNotEmpty) ...[
+                SizedBox(
+                  height: 108,
+                  child: PageView.builder(
+                    itemCount: cardSliders.length,
+                    onPageChanged: (i) => setState(() => _currentSlide = i),
+                    itemBuilder: (_, idx) {
+                      final sl = cardSliders[idx];
+                      final mUrl = sl['media_url']?.toString() ?? '';
+                      final isVid = sl['media_type'] == 'video' || _isVideoUrl(mUrl);
+                      return Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: accentColor.withValues(alpha: 0.5)),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: isVid
+                            ? buildAnimatedVideoFrameOverlay(CachedImageLoader.normalize(mUrl), size: 340, scale: 1.05)
+                            : CachedImageLoader(imageUrl: mUrl, width: double.infinity, height: 108, fit: BoxFit.cover),
+                      );
+                    },
+                  ),
+                ),
+                if (cardSliders.length > 1) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(
+                      cardSliders.length,
+                      (i) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        width: (_currentSlide % cardSliders.length) == i ? 16 : 6,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: (_currentSlide % cardSliders.length) == i ? AppColors.neonPink : Colors.white24,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+              ],
+
+              // 1. HERO CARD BANNER (with Dynamic Background Image & Video/Image Badge)
               GestureDetector(
-                onTap: isSubscribed ? null : () => _purchaseCard(card),
+                onTap: isSubscribed ? _openMyStockSheet : () => _purchaseCard(card),
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     gradient: heroGradient,
                     borderRadius: BorderRadius.circular(22),
@@ -641,9 +944,30 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                       ),
                     ],
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
                     children: [
+                      if (hasCardBg)
+                        Positioned.fill(
+                          child: CachedImageLoader(imageUrl: cardBgUrl, width: double.infinity, height: double.infinity, fit: BoxFit.cover),
+                        ),
+                      if (hasCardBg)
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.black.withValues(alpha: 0.35), Colors.black.withValues(alpha: 0.55)],
+                              ),
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -726,19 +1050,23 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                               ],
                             ),
                           ),
-                          // VIP Graphic Icon
+                          // VIP Graphic Icon / Uploaded Video or Image Badge
                           Container(
-                            width: 68,
-                            height: 68,
+                            width: 72,
+                            height: 72,
                             decoration: BoxDecoration(
-                              gradient: AppColors.primaryGradient,
+                              gradient: primaryBadgeMedia == null ? AppColors.primaryGradient : null,
+                              color: primaryBadgeMedia != null ? Colors.black26 : null,
                               borderRadius: BorderRadius.circular(16),
                               boxShadow: [
                                 BoxShadow(color: accentColor.withValues(alpha: 0.6), blurRadius: 16),
                               ],
                             ),
-                            child: const Center(
-                              child: Icon(Icons.card_membership_rounded, color: Colors.white, size: 36),
+                            clipBehavior: Clip.antiAlias,
+                            child: Center(
+                              child: primaryBadgeMedia != null
+                                  ? _buildCardMedia(primaryBadgeMedia, size: 68)
+                                  : const Icon(Icons.card_membership_rounded, color: Colors.white, size: 36),
                             ),
                           ),
                         ],
@@ -760,10 +1088,13 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                     ],
                   ),
                 ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 14),
 
-              // 2. REWARDS 3-BOX SUMMARY
+              // 2. REWARDS 3-BOX SUMMARY (Instant Reward, Daily Check-in, Extra Reward — ALL support Video/Image!)
               Row(
                 children: [
                   Expanded(
@@ -771,6 +1102,7 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                       title: 'Instant Reward',
                       value: '💎 ${card['instant_reward_coins']}',
                       highlightColor: AppColors.gemYellow,
+                      mediaUrl: card['instant_reward_media_url']?.toString(),
                     ),
                   ),
                   const Padding(
@@ -782,6 +1114,7 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                       title: 'Daily Check-in',
                       value: '🎁 ${card['daily_checkin_total_coins']}',
                       highlightColor: const Color(0xFFFF5252),
+                      mediaUrl: card['daily_checkin_media_url']?.toString(),
                     ),
                   ),
                   const Padding(
@@ -789,10 +1122,16 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                     child: Text('+', style: TextStyle(color: Colors.white54, fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                   Expanded(
-                    child: _buildSummaryMetricBox(
-                      title: 'Extra Reward',
-                      value: '${perks.isNotEmpty ? perks.length : 3} Perks',
-                      highlightColor: const Color(0xFF67E8F9),
+                    child: GestureDetector(
+                      onTap: _openMyStockSheet,
+                      child: _buildSummaryMetricBox(
+                        title: 'VIP Badge · Gift',
+                        value: 'Tap to Use',
+                        highlightColor: const Color(0xFF67E8F9),
+                        mediaUrl: card['extra_reward_media_url']?.toString() ??
+                            primaryBadgeMedia ??
+                            (perks.isNotEmpty ? perks.first['image_url']?.toString() : null),
+                      ),
                     ),
                   ),
                 ],
@@ -833,14 +1172,16 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                 itemCount: schedule.length,
                 itemBuilder: (context, idx) {
                   final item = schedule[idx];
-                  final int day = item['day'] ?? (idx + 1);
+                  final int day = int.tryParse('${item['day'] ?? (idx + 1)}') ?? (idx + 1);
                   final dynamic coins = item['coins'] ?? 0;
-                  final String? extra = item['extra']?.toString();
+                  final String? extra = item['gift_title']?.toString() ?? item['extra']?.toString();
+                  final String? dayMediaUrl = item['image_url']?.toString();
+                  final bool dayIsVid = item['media_type'] == 'video' || _isVideoUrl(dayMediaUrl);
                   final List claimedDays = sub['claimed_days'] as List? ?? [];
                   final bool isClaimed = claimedDays.contains(day);
                   final bool isToday = isSubscribed && (day == currentDay);
 
-                  String dayLabel = item['day_label'] ?? (day == 1 ? '1st' : (day == 2 ? '2nd' : (day == 3 ? '3rd' : '${day}th')));
+                  String dayLabel = item['day_label']?.toString() ?? (day == 1 ? '1st' : (day == 2 ? '2nd' : (day == 3 ? '3rd' : '${day}th')));
 
                   return Container(
                     padding: const EdgeInsets.all(6),
@@ -876,17 +1217,25 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
+                        if (dayMediaUrl != null && dayMediaUrl.isNotEmpty) ...[
+                          SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: _buildCardMedia(dayMediaUrl, size: 34, isVideoHint: dayIsVid),
+                          ),
+                          const SizedBox(height: 2),
+                        ],
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.diamond_rounded, color: AppColors.gemYellow, size: 12),
+                            const Icon(Icons.diamond_rounded, color: AppColors.gemYellow, size: 11),
                             const SizedBox(width: 2),
                             Text(
                               'x$coins',
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 11.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -964,58 +1313,63 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
                     final perk = perks[pIdx];
                     final String title = perk['title'] ?? 'Exclusive Perk';
                     final String tag = perk['tag'] ?? 'Privilege';
-                    final String? imgUrl = perk['image_url'] ?? perk['image'];
+                    final String? imgUrl = perk['image_url']?.toString() ?? perk['image']?.toString();
+                    final bool isVid = perk['media_type'] == 'video' || _isVideoUrl(imgUrl);
 
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF161124),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF281C3D),
-                              borderRadius: BorderRadius.circular(10),
+                    return GestureDetector(
+                      onTap: _openMyStockSheet,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF161124),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF281C3D),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: (imgUrl != null && imgUrl.isNotEmpty)
+                                  ? Center(child: _buildCardMedia(imgUrl, size: 42, isVideoHint: isVid))
+                                  : const Icon(Icons.workspace_premium_rounded, color: AppColors.gemYellow, size: 22),
                             ),
-                            child: (imgUrl != null && imgUrl.isNotEmpty)
-                                ? CachedImageLoader(imageUrl: imgUrl, fit: BoxFit.contain)
-                                : const Icon(Icons.workspace_premium_rounded, color: AppColors.gemYellow, size: 22),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  title,
-                                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: accentColor.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    tag,
-                                    style: TextStyle(color: accentColor, fontSize: 9, fontWeight: FontWeight.bold),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 2),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: accentColor.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      tag,
+                                      style: TextStyle(color: accentColor, fontSize: 9, fontWeight: FontWeight.bold),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -1098,29 +1452,35 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
     required String title,
     required String value,
     required Color highlightColor,
+    String? mediaUrl,
   }) {
+    final hasMedia = mediaUrl != null && mediaUrl.isNotEmpty;
     return Container(
-      height: 72,
+      height: hasMedia ? 88 : 72,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         color: const Color(0xFF181324),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: hasMedia ? highlightColor.withValues(alpha: 0.45) : Colors.white12),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          if (hasMedia) ...[
+            SizedBox(width: 36, height: 36, child: _buildCardMedia(mediaUrl, size: 36)),
+            const SizedBox(height: 3),
+          ],
           Text(
             title,
-            style: const TextStyle(color: Colors.white60, fontSize: 10),
+            style: const TextStyle(color: Colors.white60, fontSize: 9.5),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 2),
           Text(
             value,
-            style: TextStyle(color: highlightColor, fontSize: 12.5, fontWeight: FontWeight.bold),
+            style: TextStyle(color: highlightColor, fontSize: 11.5, fontWeight: FontWeight.bold),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
