@@ -77,8 +77,11 @@ class AvatarWithFrame extends StatelessWidget {
               ),
             ),
 
-            // 2. Overlaid Animated / Static Base Frame (SVG / PNG)
-            if (cleanFrame.isNotEmpty)
+            // 2. Overlaid Animated / Static Base Frame (SVG / PNG / GIF / Animated WebP)
+            if (cleanFrame.isNotEmpty &&
+                !cleanFrame.toLowerCase().contains('.webm') &&
+                !cleanFrame.toLowerCase().contains('.mp4') &&
+                !cleanFrame.toLowerCase().contains('.mov'))
               Positioned.fill(
                 child: IgnorePointer(
                   child: cleanFrame.toLowerCase().contains('.svg')
@@ -89,11 +92,12 @@ class AvatarWithFrame extends StatelessWidget {
                           fit: BoxFit.contain,
                           placeholderBuilder: (_) => const SizedBox.shrink(),
                         )
-                      : CachedImageLoader(
-                          imageUrl: cleanFrame,
+                      : Image.network(
+                          cleanFrame,
                           width: frameSize,
                           height: frameSize,
                           fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
                 ),
               ),

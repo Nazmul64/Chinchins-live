@@ -96,6 +96,12 @@ class _LiveFeedViewState extends State<LiveFeedView>
   }
 
   @override
+  void didUpdateWidget(covariant LiveFeedView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _loadActiveStreams();
+  }
+
+  @override
   void dispose() {
     _liveEndedSub?.cancel();
     _streamStatusSub?.cancel();

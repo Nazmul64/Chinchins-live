@@ -160,6 +160,8 @@ class LiveGiftReverbService {
             '.gift.received',
             'GiftSentEvent',
             '.GiftSentEvent',
+            'LiveGiftSent',
+            '.LiveGiftSent',
             'LiveGiftSentEvent',
             '.LiveGiftSentEvent',
             'PartyRoomGiftEvent',

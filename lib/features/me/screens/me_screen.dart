@@ -520,29 +520,17 @@ class _MeScreenState extends State<MeScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Avatar with Frame & Camera Picker Badge
-                    GestureDetector(
+                    // Avatar with Unlocked Level / Rank / Bag Frame
+                    AvatarWithFrame(
+                      avatarUrl: avatar,
+                      frameUrl: _myProfile?.avatarFrameUrl,
+                      level: _myProfile?.level ?? 1,
+                      badgeColor: _myProfile?.badgeColor,
+                      badgeIcon: _myProfile?.badgeIcon,
+                      glowColor: _myProfile?.glowColor,
+                      size: 62,
+                      showLevelBadge: false,
                       onTap: _pickAndUploadAvatar,
-                      child: Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFF67E8F9), width: 2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF67E8F9).withValues(alpha: 0.3),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: CachedImageLoader(
-                            imageUrl: avatar,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
                     ),
                     const SizedBox(width: 14),
 

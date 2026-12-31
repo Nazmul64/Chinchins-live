@@ -31,6 +31,8 @@ import '../widgets/in_call_profile_sheet.dart';
 import '../widgets/in_call_gift_sheet.dart';
 import '../widgets/gift_animation_overlay.dart';
 import '../widgets/top_gift_alert_banner.dart';
+import '../../live_gift_ticker/models/gift_ticker_models.dart';
+import '../../live_gift_ticker/widgets/live_gift_ticker.dart';
 import '../widgets/host_on_call_photo_carousel.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
@@ -125,6 +127,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   final GlobalKey<GiftAnimationOverlayState> _giftAnimKey = GlobalKey<GiftAnimationOverlayState>();
   final GlobalKey<TopGiftBannerOverlayState> _topGiftBannerKey = GlobalKey<TopGiftBannerOverlayState>();
+  final LiveGiftTickerController _giftTickerController = LiveGiftTickerController();
   final ChinchinsGiftQueue _giftQueue = ChinchinsGiftQueue();
   final List<Map<String, dynamic>> _liveComments = [];
   final TextEditingController _commentController = TextEditingController();
@@ -363,6 +366,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
       _activeSession = null;
     }
 
+    _giftTickerController.dispose();
     _giftQueue.dispose();
     _commentController.dispose();
     _scrollController.dispose();
@@ -1242,6 +1246,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
             receiverName: receiverName,
             giftIcon: giftIcon,
             count: '$count',
+          ),
+        );
+
+        // 2.1. Feed Real-Time Dynamic Database-Driven Live Gift Ticker
+        _giftTickerController.pushEvent(
+          GiftTickerEventModel.fromDynamic(
+            data,
+            fallbackRoomId: (_activeLiveId ?? widget.liveId ?? widget.host.id).toString(),
           ),
         );
       }
@@ -2631,6 +2643,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         coins: 10,
         combo: _roseComboCount > 0 ? _roseComboCount : 1,
       );
+
+      _giftTickerController.pushEvent(
+        GiftTickerEventModel(
+          transactionUuid: 'local_rose_${DateTime.now().millisecondsSinceEpoch}',
+          roomId: (_activeLiveId ?? widget.liveId ?? widget.host.id).toString(),
+          senderId: _myUid.toString(),
+          senderUsername: 'You',
+          receiverUsername: widget.host.name,
+          receiverAvatar: widget.host.avatarUrl,
+          giftId: '1',
+          giftName: 'Rose',
+          giftImage: (giftData is Map ? giftData['icon_url']?.toString() : null),
+          quantity: 1,
+          totalCost: 10,
+          createdAt: DateTime.now(),
+        ),
+      );
     } catch (_) {}
   }
 
@@ -2863,6 +2892,27 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                 top: 76,
                 left: 12,
                 child: TopGiftBannerOverlay(key: _topGiftBannerKey),
+              ),
+
+              // 3.2. Dynamic Database-Driven Live Gift Ticker (Directly below Top Header)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 60,
+                left: 0,
+                right: 0,
+                child: LiveGiftTicker(
+                  roomId: (_activeLiveId ?? widget.liveId ?? widget.host.id).toString(),
+                  controller: _giftTickerController,
+                  onGoTap: (targetRoomId) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('⚡ Joining PK Battle Room #$targetRoomId...'),
+                        backgroundColor: const Color(0xFF7C3AED),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                ),
               ),
 
               // 4. Live Chat Floating Stream (Bottom-Left)

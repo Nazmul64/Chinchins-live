@@ -67,7 +67,13 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
 
     // 2. Auto-fetch feed immediately upon screen entry in background (PostFrameCallback)
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadHomeFeed();
+      _loadHomeFeed(forceNetwork: true);
+      // Instant post-login/register safety retry if first fetch settled before auth token write
+      Future.delayed(const Duration(milliseconds: 650), () {
+        if (mounted && _models.isEmpty) {
+          _loadHomeFeed(forceNetwork: true);
+        }
+      });
     });
 
     // 3. Real-time sync: When any host starts or ends a live stream, refresh explore feed immediately
@@ -80,6 +86,16 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
         _loadHomeFeed(forceNetwork: true);
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant HotExploreScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshOnStart && !oldWidget.refreshOnStart) {
+      _loadHomeFeed(forceNetwork: true);
+    } else if (_models.isEmpty) {
+      _loadHomeFeed(forceNetwork: true);
+    }
   }
 
   @override
