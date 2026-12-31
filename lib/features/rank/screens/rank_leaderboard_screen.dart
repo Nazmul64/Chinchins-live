@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
@@ -39,6 +40,7 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
 
   int _countdownSeconds = 0;
   Timer? _countdownTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
@@ -53,10 +55,18 @@ class _RankLeaderboardScreenState extends State<RankLeaderboardScreen> {
     }
 
     _loadLeaderboard(reset: true, silent: cached != null);
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'leaderboard', 'svip', 'badges', 'gifts', 'rewards'},
+      () {
+        if (mounted) _loadLeaderboard(reset: true, silent: true);
+      },
+      onUserChange: true,
+    );
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _countdownTimer?.cancel();
     _scrollController.dispose();
     super.dispose();

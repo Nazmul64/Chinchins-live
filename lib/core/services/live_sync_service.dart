@@ -1,0 +1,174 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../constants/api_constants.dart';
+import 'customer_profile_icon_service.dart';
+import 'gifts_api_service.dart';
+import '../../features/auth/services/auth_api_service.dart';
+import '../../features/wallet/services/wallet_api_service.dart';
+
+class LiveSyncEvent {
+  final Set<String> changedDomains;
+  final Map<String, dynamic>? user;
+  final bool userChanged;
+
+  const LiveSyncEvent({
+    required this.changedDomains,
+    this.user,
+    this.userChanged = false,
+  });
+
+  bool hasAny(Iterable<String> domains) {
+    if (changedDomains.contains('global')) return true;
+    for (final d in domains) {
+      if (changedDomains.contains(d)) return true;
+    }
+    return false;
+  }
+}
+
+/// Global Zero-Reload Real-Time Sync Engine ("AJAX" Poller).
+/// Polls GET /api/live-sync every 2 seconds and broadcasts domain version changes
+/// + live user wallet/KYC/level/lock/gifts state across all active Flutter screens.
+class LiveSyncService {
+  LiveSyncService._();
+  static final LiveSyncService instance = LiveSyncService._();
+
+  final StreamController<LiveSyncEvent> _controller =
+      StreamController<LiveSyncEvent>.broadcast();
+
+  Stream<LiveSyncEvent> get stream => _controller.stream;
+
+  Timer? _timer;
+  bool _inFlight = false;
+  final Map<String, int> _versions = {};
+  Map<String, dynamic>? _lastUser;
+  bool _initialized = false;
+
+  Map<String, dynamic>? get latestUser => _lastUser;
+
+  /// Start the global real-time sync loop (staggered by 1.5s on boot so Home Feed gets 100% network priority for <300ms load).
+  void start() {
+    if (_timer != null && _timer!.isActive) return;
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      _pollOnce();
+    });
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _pollOnce());
+  }
+
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// Convenience helper for screens to react to specific admin domains or user state changes.
+  StreamSubscription<LiveSyncEvent> onDomains(
+    Set<String> domains,
+    VoidCallback callback, {
+    bool onUserChange = false,
+  }) {
+    return stream.listen((event) {
+      if (event.hasAny(domains) || (onUserChange && event.userChanged)) {
+        callback();
+      }
+    });
+  }
+
+  Future<void> pollNow() => _pollOnce();
+
+  Future<void> _pollOnce() async {
+    if (_inFlight) return;
+    _inFlight = true;
+    try {
+      final token = await AuthApiService.getToken();
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        'Cache-Control': 'no-cache',
+      };
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
+
+      final uri = Uri.parse('${ApiConstants.baseUrl}/live-sync?_t=${DateTime.now().millisecondsSinceEpoch}');
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 4));
+
+      if (res.statusCode != 200) return;
+      final body = jsonDecode(res.body);
+      if (body is! Map) return;
+
+      final rawVersions = body['versions'];
+      final changed = <String>{};
+
+      if (rawVersions is Map) {
+        rawVersions.forEach((key, val) {
+          final k = key.toString();
+          final v = int.tryParse('$val') ?? 0;
+          if (_initialized) {
+            final prev = _versions[k];
+            if (prev != null && v > prev) {
+              changed.add(k);
+            }
+          }
+          _versions[k] = v;
+        });
+      }
+
+      bool userChanged = false;
+      Map<String, dynamic>? liveUser;
+      if (body['user'] is Map) {
+        liveUser = Map<String, dynamic>.from(body['user'] as Map);
+        final liveCoins = int.tryParse('${liveUser['coins'] ?? 0}') ?? 0;
+        WalletApiService.updateCachedCoins(liveCoins);
+
+        if (_lastUser != null) {
+          const watchKeys = [
+            'coins',
+            'beans',
+            'level_number',
+            'is_verified',
+            'kyc_status',
+            'is_locked',
+            'svip_level',
+            'gifts_received_count',
+            'gifts_received_total',
+          ];
+          for (final wk in watchKeys) {
+            if ('${_lastUser![wk]}' != '${liveUser[wk]}') {
+              userChanged = true;
+              break;
+            }
+          }
+        }
+        _lastUser = liveUser;
+      }
+
+      if (!_initialized) {
+        _initialized = true;
+        return;
+      }
+
+      // Auto-sync global caches when specific admin domains change
+      if (changed.contains('profile_ui')) {
+        CustomerProfileIconService.syncIconsBackground();
+      }
+      if (changed.contains('gifts')) {
+        GiftsApiService.invalidateCache();
+      }
+
+      if (changed.isNotEmpty || userChanged) {
+        _controller.add(LiveSyncEvent(
+          changedDomains: changed,
+          user: liveUser,
+          userChanged: userChanged,
+        ));
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        // Silent background poll
+      }
+    } finally {
+      _inFlight = false;
+    }
+  }
+}

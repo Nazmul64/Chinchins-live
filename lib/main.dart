@@ -7,6 +7,7 @@ import 'core/services/firebase_push_service.dart';
 import 'core/services/foreground_task_service.dart';
 import 'core/services/fast_api_client.dart';
 import 'core/services/hive_cache_service.dart';
+import 'core/services/live_sync_service.dart';
 import 'core/services/local_vault.dart';
 import 'core/services/screen_protection_service.dart';
 import 'core/theme/app_theme.dart';
@@ -32,6 +33,7 @@ void main() async {
   // ⚡ Fast In-Memory Static Data Pre-fetching (Non-blocking)
   AppCacheService.prefetchAllStaticData();
   CustomerProfileIconService.syncIconsBackground();
+  LiveSyncService.instance.start();
 
   // Allow screenshots and screen recording
   await ScreenProtectionService.instance.allowScreenshots();

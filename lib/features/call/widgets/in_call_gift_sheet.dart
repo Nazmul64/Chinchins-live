@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/gift_item.dart';
 import '../../../core/services/app_cache_service.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../../core/services/hive_cache_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/recharge_gems_sheet.dart';
 import 'gift_animation_overlay.dart';
@@ -60,6 +65,7 @@ class _InCallGiftSheetState extends State<InCallGiftSheet> {
   GiftItem? _selectedGift;
   int _selectedQuantity = 1;
   bool _isSending = false;
+  StreamSubscription<LiveSyncEvent>? _syncSub;
 
   @override
   void initState() {
@@ -81,19 +87,94 @@ class _InCallGiftSheetState extends State<InCallGiftSheet> {
       }
     }
 
-    _loadCatalog();
+    _refreshLiveBalance();
+    _loadCatalog(forceRefresh: true);
+    _syncSub = LiveSyncService.instance.onDomains(
+      {'gifts', 'wallet'},
+      () {
+        if (!mounted) return;
+        _refreshLiveBalance();
+        _loadCatalog(forceRefresh: true);
+      },
+      onUserChange: true,
+    );
   }
 
-  Future<void> _loadCatalog() async {
-    final catalog = await GiftsApiService.getGiftsCatalog();
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshLiveBalance() async {
+    try {
+      final b = await WalletApiService.getWalletBalance(forceRefresh: true);
+      if (mounted && b != null) {
+        final live = int.tryParse('${b['coins'] ?? b['balance'] ?? _userCoins}') ?? _userCoins;
+        WalletApiService.updateCachedCoins(live);
+        setState(() => _userCoins = live);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadCatalog({bool forceRefresh = false}) async {
+    final catalog = await GiftsApiService.getGiftsCatalog(forceRefresh: forceRefresh);
     if (catalog.isNotEmpty && mounted) {
       setState(() {
         _gifts = catalog;
-        if (_selectedGift == null && _gifts.isNotEmpty) {
+        if (_selectedGift == null || !_gifts.any((g) => g.id == _selectedGift!.id)) {
           _selectedGift = _gifts.first;
         }
       });
     }
+  }
+
+  bool _isVideoUrl(String url) {
+    final l = url.split('?').first.toLowerCase();
+    return l.endsWith('.mp4') || l.endsWith('.webm') || l.endsWith('.mov') || l.endsWith('.m4v');
+  }
+
+  Widget _buildGiftThumb(GiftItem gift) {
+    final rawAnim = gift.animationUrl ?? '';
+    final animUrl = rawAnim.isNotEmpty ? CachedImageLoader.normalize(rawAnim) : '';
+    final iconUrl = gift.iconUrl.isNotEmpty ? CachedImageLoader.normalize(gift.iconUrl) : '';
+
+    if (animUrl.isNotEmpty && _isVideoUrl(animUrl)) {
+      return SizedBox(
+        width: 44,
+        height: 44,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: buildAnimatedVideoFrameOverlay(animUrl, size: 44, scale: 1.08),
+        ),
+      );
+    }
+    if (iconUrl.isNotEmpty && _isVideoUrl(iconUrl)) {
+      return SizedBox(
+        width: 44,
+        height: 44,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: buildAnimatedVideoFrameOverlay(iconUrl, size: 44, scale: 1.08),
+        ),
+      );
+    }
+    if (iconUrl.isNotEmpty && isGiftPlayerFormat(iconUrl)) {
+      return SizedBox(
+        width: 44,
+        height: 44,
+        child: buildGiftPlayerAssetView(iconUrl, width: 44, height: 44, loops: 0),
+      );
+    }
+    if (iconUrl.isNotEmpty) {
+      return CachedImageLoader(
+        imageUrl: iconUrl,
+        width: 42,
+        height: 42,
+        fit: BoxFit.contain,
+      );
+    }
+    return Text(gift.emoji, style: const TextStyle(fontSize: 30));
   }
 
   Future<void> _sendSelectedGift() async {
@@ -263,15 +344,7 @@ class _InCallGiftSheetState extends State<InCallGiftSheet> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (gift.iconUrl.isNotEmpty)
-                          CachedImageLoader(
-                            imageUrl: gift.iconUrl,
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.contain,
-                          )
-                        else
-                          Text(gift.emoji, style: const TextStyle(fontSize: 30)),
+                        _buildGiftThumb(gift),
                         const SizedBox(height: 4),
                         Text(
                           gift.name,

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../services/level_bases_api_service.dart';
@@ -22,11 +24,25 @@ class _LevelProgressionScreenState extends State<LevelProgressionScreen> {
   String? _errorMessage;
   Map<String, dynamic>? _levelStatusData;
   List<dynamic> _allBases = [];
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
     super.initState();
     _fetchLevelData();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'badges', 'leaderboard', 'wallet'},
+      () {
+        if (mounted) _fetchLevelData();
+      },
+      onUserChange: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _liveSyncSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _fetchLevelData() async {

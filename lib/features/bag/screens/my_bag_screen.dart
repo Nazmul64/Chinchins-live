@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/bag_item.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../services/bag_api_service.dart';
@@ -22,6 +24,7 @@ class _MyBagScreenState extends State<MyBagScreen> {
   bool _isLoading = false;
   BagInventoryData _inventory = const BagInventoryData();
   int _myCoins = 0;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   final List<BagCategory> _defaultCategories = const [
     BagCategory(
@@ -76,10 +79,25 @@ class _MyBagScreenState extends State<MyBagScreen> {
     _myCoins = WalletApiService.getCachedCoins();
     _loadWalletBalance();
     _loadInventory();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'bag_items', 'gifts', 'badges', 'wallet'},
+      () {
+        if (!mounted) return;
+        _loadWalletBalance();
+        _loadInventory(forceRefresh: true);
+      },
+      onUserChange: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _liveSyncSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadWalletBalance() async {
-    final balance = await WalletApiService.getWalletBalance();
+    final balance = await WalletApiService.getWalletBalance(forceRefresh: true);
     if (balance != null && mounted) {
       setState(() {
         _myCoins = balance['coins'] is int ? balance['coins'] : (int.tryParse('${balance['coins']}') ?? _myCoins);

@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
+import 'svip_shop_item_detail_screen.dart';
 
 class SvipPointsShopScreen extends StatefulWidget {
   const SvipPointsShopScreen({super.key});
@@ -15,16 +18,31 @@ class SvipPointsShopScreen extends StatefulWidget {
 class _SvipPointsShopScreenState extends State<SvipPointsShopScreen> {
   bool _loading = true;
   bool _redeeming = false;
+  int _userCoins = 0;
   int _availablePoints = 0;
   int _currentLevelNumber = 0;
   String _selectedCategory = 'all'; // all, props, gifts, privileges
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _redemptions = [];
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
     super.initState();
     _loadShop();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'svip', 'rewards', 'wallet'},
+      () {
+        if (mounted) _loadShop();
+      },
+      onUserChange: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _liveSyncSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadShop() async {
@@ -34,6 +52,7 @@ class _SvipPointsShopScreenState extends State<SvipPointsShopScreen> {
     final rawItems = res['items'] is List ? res['items'] as List : [];
     final rawRedemptions = res['redemptions'] is List ? res['redemptions'] as List : [];
     setState(() {
+      _userCoins = int.tryParse('${res['user_coins'] ?? 0}') ?? 0;
       _availablePoints = int.tryParse('${res['available_points'] ?? 0}') ?? 0;
       _currentLevelNumber = int.tryParse('${res['current_level_number'] ?? 0}') ?? 0;
       _items = rawItems.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
@@ -510,7 +529,21 @@ class _SvipPointsShopScreenState extends State<SvipPointsShopScreen> {
     final hasPending = item['has_pending_order'] == true;
 
     return GestureDetector(
-      onTap: () => _onTapItem(item),
+      onTap: () async {
+        final bought = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SvipShopItemDetailScreen(
+              item: item,
+              currentLevelNumber: _currentLevelNumber,
+              initialUserCoins: _userCoins,
+            ),
+          ),
+        );
+        if (bought == true && mounted) {
+          _loadShop();
+        }
+      },
       child: Container(
         padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
         decoration: BoxDecoration(

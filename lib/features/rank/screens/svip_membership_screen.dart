@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../services/rank_leaderboard_service.dart';
+import '../../wallet/screens/wallet_screen.dart';
 import 'svip_points_shop_screen.dart';
 
 class SvipMembershipScreen extends StatefulWidget {
@@ -25,15 +27,24 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
   final PageController _bannerController = PageController();
   Timer? _bannerTimer;
   int _currentBannerPage = 0;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
     super.initState();
     _loadOverview();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'svip', 'leaderboard', 'badges', 'wallet'},
+      () {
+        if (mounted) _loadOverview();
+      },
+      onUserChange: true,
+    );
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _bannerTimer?.cancel();
     _bannerController.dispose();
     super.dispose();
@@ -175,11 +186,9 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1A0D3D),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFFFD700))),
-        title: Text('👑 Upgrade to $levelName?', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w800)),
+        title: Text('👑 Buy $levelName', style: const TextStyle(color: Color(0xFFFFD700), fontWeight: FontWeight.w800)),
         content: Text(
-          eligibleByPts
-              ? 'You have enough Monthly SVIP Points ($reqPts pts)!\nConfirm to activate $levelName privileges for ${target['duration_days'] ?? 30} days.'
-              : 'Unlock $levelName instantly for 💎 $price Diamonds (${target['duration_days'] ?? 30} days)\nor earn $reqPts Monthly SVIP Points!',
+          'Purchase $levelName for 💎 $price Coins (${target['duration_days'] ?? 30} days).\nAll unlocked badges, frames & privileges will appear in your Profile & Gallery!',
           style: const TextStyle(color: Colors.white70, height: 1.4),
         ),
         actions: [
@@ -187,7 +196,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFCA28), foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(eligibleByPts ? 'Upgrade with Points' : 'Upgrade (💎 $price)', style: const TextStyle(fontWeight: FontWeight.w800)),
+            child: Text('Buy Now (💎 $price)', style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
         ],
       ),
@@ -195,7 +204,7 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
 
     if (confirmed != true) return;
     setState(() => _upgrading = true);
-    final res = await RankLeaderboardService.upgradeSvipLevel(levelId, mode: eligibleByPts ? 'points' : 'diamonds');
+    final res = await RankLeaderboardService.upgradeSvipLevel(levelId, mode: 'diamonds');
     if (!mounted) return;
     setState(() => _upgrading = false);
 
@@ -231,12 +240,40 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
         ),
       );
     } else {
+      final errMsg = res['message']?.toString() ?? 'Insufficient Diamonds or Points';
+      final lower = errMsg.toLowerCase();
+      final isInsufficientBalance = lower.contains('insufficient') ||
+          lower.contains('diamond') ||
+          lower.contains('balance') ||
+          lower.contains('coin') ||
+          lower.contains('gem') ||
+          lower.contains('enough');
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res['message']?.toString() ?? 'Insufficient Diamonds or Points'),
+          content: Text(
+            isInsufficientBalance
+                ? '$errMsg — Redirecting to Deposit page...'
+                : errMsg,
+          ),
           backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 3),
         ),
       );
+
+      if (isInsufficientBalance && mounted) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const WalletScreen(initialTabIndex: 0),
+          ),
+        );
+        if (mounted) {
+          _loadOverview();
+        }
+      }
     }
   }
 
@@ -488,10 +525,8 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
                           : const Text('👑', style: TextStyle(fontSize: 20)),
                       label: Text(
-                        sel != null && sel['level_number'] == curLvlNum && isActive
-                            ? 'RENEW ${sel['name']}'
-                            : 'UPGRADE TO ${sel?['name'] ?? 'SVIP'}',
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.6),
+                        'BUY ${sel?['name'] ?? 'SVIP'}  •  💎 ${sel?['price_diamonds'] ?? 0} Coins',
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.5),
                       ),
                     ),
                   ),

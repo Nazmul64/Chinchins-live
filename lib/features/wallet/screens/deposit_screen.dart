@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/services/local_vault.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../call/screens/pending_approval_call_screen.dart';
 import '../services/wallet_api_service.dart';
 
 class DepositScreen extends StatefulWidget {
@@ -38,6 +40,7 @@ class _DepositScreenState extends State<DepositScreen> {
   int _initialCoins = 0;
   Timer? _approvalPollTimer;
   bool _approvalHandled = false;
+  bool _isWaitingDialogOpen = false;
 
   @override
   void initState() {
@@ -54,8 +57,19 @@ class _DepositScreenState extends State<DepositScreen> {
       );
     }
     _isLoadingMethods = _paymentMethods.isEmpty;
+    _syncInitialBalance();
     _fetchPaymentMethods();
     _startApprovalWatcher();
+  }
+
+  Future<void> _syncInitialBalance() async {
+    try {
+      final balanceData = await WalletApiService.getWalletBalance(forceRefresh: true);
+      if (balanceData != null && mounted && !_approvalHandled) {
+        final liveCoins = int.tryParse('${balanceData['coins'] ?? balanceData['balance'] ?? _initialCoins}') ?? _initialCoins;
+        _initialCoins = liveCoins;
+      }
+    } catch (_) {}
   }
 
   @override
@@ -67,15 +81,16 @@ class _DepositScreenState extends State<DepositScreen> {
     super.dispose();
   }
 
-  /// Watches for Admin deposit approval (every 3s). The moment new Gems are credited,
-  /// closes Deposit + PaymentOptions screens and auto-resumes the pending Call!
+  /// Watches for Admin deposit approval in real time (every 2s, bypassing cache).
+  /// The moment new Gems are credited, closes the waiting modal + Deposit + PaymentOptions screens
+  /// and auto-starts the pending 1v1 Call without any page reload!
   void _startApprovalWatcher() {
     if (widget.onDepositSuccess == null) return;
     _approvalPollTimer?.cancel();
-    _approvalPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    _approvalPollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       if (!mounted || _approvalHandled) return;
       try {
-        final balanceData = await WalletApiService.getWalletBalance();
+        final balanceData = await WalletApiService.getWalletBalance(forceRefresh: true);
         final latestCoins = int.tryParse('${balanceData?['coins'] ?? balanceData?['balance'] ?? WalletApiService.getCachedCoins()}') ??
             WalletApiService.getCachedCoins();
         if (latestCoins > _initialCoins && !_approvalHandled && mounted) {
@@ -84,14 +99,17 @@ class _DepositScreenState extends State<DepositScreen> {
           final added = latestCoins - _initialCoins;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('✅ +$added Gems Approved! Connecting call...'),
+              content: Text('✅ +$added Gems Approved! Connecting your call now...'),
               backgroundColor: const Color(0xFF10B981),
               duration: const Duration(seconds: 2),
             ),
           );
-          // Dismiss any open dialog/bottom sheet (e.g. Deposit History), then DepositScreen + PaymentOptionsScreen
+          // Dismiss waiting dialog / bottom sheet, then DepositScreen + PaymentOptionsScreen
           final nav = Navigator.of(context);
-          if (ModalRoute.of(context)?.isCurrent == false && nav.canPop()) {
+          if (_isWaitingDialogOpen && nav.canPop()) {
+            _isWaitingDialogOpen = false;
+            nav.pop();
+          } else if (ModalRoute.of(context)?.isCurrent == false && nav.canPop()) {
             nav.pop();
           }
           if (nav.canPop()) nav.pop();
@@ -109,7 +127,7 @@ class _DepositScreenState extends State<DepositScreen> {
     if (_paymentMethods.isEmpty) {
       setState(() => _isLoadingMethods = true);
     }
-    final methods = await WalletApiService.getPaymentMethods();
+    final methods = await WalletApiService.getPaymentMethods(forceRefresh: true);
     if (mounted) {
       setState(() {
         _paymentMethods = methods;
@@ -258,9 +276,24 @@ class _DepositScreenState extends State<DepositScreen> {
     setState(() => _isSubmitting = false);
 
     if (result['success'] == true) {
-      // Do NOT trigger call yet while deposit is Pending — watcher auto-triggers call the moment Admin approves!
-      _startApprovalWatcher();
-      _showSuccessDialog(result['message'] ?? 'Deposit request submitted! Once Admin approves, your call will start automatically.');
+      if (widget.onDepositSuccess != null) {
+        // Pending 1v1 Call flow: open full-screen Blurred Pending Call Screen immediately!
+        // The moment Admin approves OR a Coin Reseller sends Gems, it auto-starts the call without reload.
+        _approvalPollTimer?.cancel();
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PendingApprovalCallScreen(
+              initialCoins: _initialCoins,
+              transactionId: _trxIdController.text.trim().toUpperCase(),
+              paymentMethodName: _selectedMethod?['name']?.toString() ?? 'bKash / Nagad',
+              onApprovedStartCall: () => widget.onDepositSuccess?.call(),
+            ),
+          ),
+        );
+      } else {
+        _showSuccessDialog(result['message'] ?? 'Deposit request submitted! Your Gems will be credited automatically once Admin approves.');
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -272,81 +305,121 @@ class _DepositScreenState extends State<DepositScreen> {
   }
 
   void _showSuccessDialog(String message) {
+    final bool isPendingCallFlow = widget.onDepositSuccess != null;
+    _isWaitingDialogOpen = true;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surfaceDark,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: AppColors.cardBorder),
-        ),
-        title: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(
-                color: Color(0x2200E676),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.check_circle_rounded, color: AppColors.onlineGreen, size: 48),
+      builder: (ctx) => PopScope(
+        canPop: !isPendingCallFlow,
+        child: AlertDialog(
+          backgroundColor: AppColors.surfaceDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(
+              color: isPendingCallFlow ? AppColors.neonPink.withValues(alpha: 0.7) : AppColors.cardBorder,
+              width: 1.3,
             ),
-            const SizedBox(height: 12),
-            const Text(
-              'Deposit Request Submitted!',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.hourglass_top_rounded, color: Colors.amber, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'TrxID: ${_trxIdController.text.trim().toUpperCase()}\nStatus: Pending Admin Approval',
-                      style: const TextStyle(color: Colors.amber, fontSize: 11.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.neonPink,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.pop(context);
-            },
-            child: const Text('Done', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
-        ],
+          title: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isPendingCallFlow ? const Color(0x28FF2E93) : const Color(0x2200E676),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isPendingCallFlow ? Icons.phone_in_talk_rounded : Icons.check_circle_rounded,
+                  color: isPendingCallFlow ? AppColors.neonPink : AppColors.onlineGreen,
+                  size: 46,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                isPendingCallFlow ? 'Waiting for Admin Approval' : 'Deposit Request Submitted!',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                isPendingCallFlow
+                    ? 'Deposit submitted! Please wait for Admin to approve your Gems — your call will start automatically as soon as it is approved.'
+                    : message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.45),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.withValues(alpha: 0.55)),
+                ),
+                child: Row(
+                  children: [
+                    if (isPendingCallFlow)
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.amber),
+                      )
+                    else
+                      const Icon(Icons.hourglass_top_rounded, color: Colors.amber, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isPendingCallFlow
+                            ? 'TrxID: ${_trxIdController.text.trim().toUpperCase()}\nStatus: Pending Admin Approval\nPreparing call automatically...'
+                            : 'TrxID: ${_trxIdController.text.trim().toUpperCase()}\nStatus: Pending Admin Approval',
+                        style: const TextStyle(color: Colors.amber, fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            if (isPendingCallFlow)
+              TextButton(
+                onPressed: () {
+                  _isWaitingDialogOpen = false;
+                  _approvalPollTimer?.cancel();
+                  Navigator.pop(ctx);
+                  Navigator.pop(context);
+                },
+                child: const Text(
+                  'Cancel & Go Back',
+                  style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w600),
+                ),
+              )
+            else
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.neonPink,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                ),
+                onPressed: () {
+                  _isWaitingDialogOpen = false;
+                  Navigator.pop(ctx);
+                  Navigator.pop(context);
+                },
+                child: const Text('Done', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+          ],
+        ),
       ),
-    );
+    ).then((_) {
+      _isWaitingDialogOpen = false;
+    });
   }
 
   void _showDepositHistoryModal() {
@@ -809,7 +882,9 @@ class _DepositScreenState extends State<DepositScreen> {
                                 children: [
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(13),
-                                    child: Image.file(_screenshotFile!, fit: BoxFit.cover),
+                                    child: kIsWeb
+                                        ? Image.network(_screenshotFile!.path, fit: BoxFit.cover)
+                                        : Image.file(_screenshotFile!, fit: BoxFit.cover),
                                   ),
                                   Container(
                                     decoration: const BoxDecoration(

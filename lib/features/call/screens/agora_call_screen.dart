@@ -169,6 +169,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       WakelockPlus.enable();
     } catch (_) {}
     _callId = widget.callId;
+    _userGems = WalletApiService.getCachedCoins();
     _agoraAppId = widget.appId;
     _agoraToken = widget.token;
     _agoraChannelName = widget.channelName;
@@ -727,7 +728,13 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       if (widget.isIncoming) return;
 
       if (trialJustEnded) {
-        if (_userGems < _ratePerMinute) {
+        final effectiveGems = _userGems > WalletApiService.getCachedCoins()
+            ? _userGems
+            : WalletApiService.getCachedCoins();
+        if (effectiveGems != _userGems) {
+          _userGems = effectiveGems;
+        }
+        if (effectiveGems < _ratePerMinute) {
           setState(() {
             _isVideoBlurred = true;
           });
@@ -1258,7 +1265,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                           const Icon(Icons.diamond_rounded, color: Colors.white, size: 16),
                           const SizedBox(width: 4),
                           Text(
-                            '${_featuredPackageCoins > 0 ? _featuredPackageCoins : (_featuredPackage?['coins'] ?? 1000)} Gems',
+                            '${_userGems > 0 ? _userGems : WalletApiService.getCachedCoins()} Gems',
                             style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
                           ),
                         ],

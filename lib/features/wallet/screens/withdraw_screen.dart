@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/services/hive_cache_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../services/withdraw_api_service.dart';
 
@@ -47,6 +48,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
   String? _calcError;
 
   Timer? _debounceTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
@@ -70,6 +72,13 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
 
     _fetchWithdrawInfo();
     _coinsController.addListener(_onCoinsChanged);
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'wallet', 'payment_methods'},
+      () {
+        if (mounted) _fetchWithdrawInfo();
+      },
+      onUserChange: true,
+    );
   }
 
   void _applyWithdrawData(Map<String, dynamic> data) {

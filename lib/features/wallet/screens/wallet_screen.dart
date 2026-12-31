@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/local_vault.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -28,6 +30,8 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   List<Map<String, dynamic>> _packages = [];
   List<Map<String, dynamic>> _depositHistory = [];
   List<Map<String, dynamic>> _paymentMethods = [];
+  Timer? _liveSyncTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
@@ -48,25 +52,55 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     _isLoadingPackages = false;
 
     _loadAllWalletData();
+    _startLiveWalletSync();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'coin_packages', 'payment_methods', 'wallet'},
+      () {
+        if (!mounted) return;
+        _fetchBalance(force: true);
+        _fetchPackages(force: true);
+        _fetchHistory();
+      },
+      onUserChange: true,
+    );
+  }
+
+  void _startLiveWalletSync() {
+    _liveSyncTimer?.cancel();
+    _liveSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (!mounted) return;
+      try {
+        final data = await WalletApiService.getWalletBalance(forceRefresh: true);
+        if (!mounted || data == null) return;
+        final oldCoins = _walletData?['coins'] ?? _walletData?['balance'];
+        final newCoins = data['coins'] ?? data['balance'];
+        if (oldCoins != newCoins) {
+          setState(() => _walletData = data);
+          _fetchHistory();
+        }
+      } catch (_) {}
+    });
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
+    _liveSyncTimer?.cancel();
     _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _loadAllWalletData() async {
-    _fetchBalance();
+    _fetchBalance(force: true);
     _fetchPackages();
     _fetchHistory();
   }
 
-  Future<void> _fetchBalance() async {
+  Future<void> _fetchBalance({bool force = false}) async {
     if (_walletData == null) {
       setState(() => _isLoadingBalance = true);
     }
-    final data = await WalletApiService.getWalletBalance();
+    final data = await WalletApiService.getWalletBalance(forceRefresh: force);
     if (mounted) {
       setState(() {
         _walletData = data;
@@ -75,12 +109,12 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     }
   }
 
-  Future<void> _fetchPackages() async {
+  Future<void> _fetchPackages({bool force = false}) async {
     if (_packages.isEmpty) {
       setState(() => _isLoadingPackages = true);
     }
-    final packages = await WalletApiService.getCoinPackages();
-    final methods = await WalletApiService.getPaymentMethods();
+    final packages = await WalletApiService.getCoinPackages(forceRefresh: force);
+    final methods = await WalletApiService.getPaymentMethods(forceRefresh: force);
     if (mounted) {
       setState(() {
         _packages = packages;
@@ -827,6 +861,7 @@ class _DepositSheetModalState extends State<DepositSheetModal> {
   final _formKey = GlobalKey<FormState>();
   final ImagePicker _picker = ImagePicker();
 
+  List<Map<String, dynamic>> _methods = [];
   Map<String, dynamic>? _selectedMethod;
   final TextEditingController _senderNumberController = TextEditingController();
   final TextEditingController _trxIdController = TextEditingController();
@@ -837,9 +872,22 @@ class _DepositSheetModalState extends State<DepositSheetModal> {
   @override
   void initState() {
     super.initState();
-    if (widget.paymentMethods.isNotEmpty) {
-      _selectedMethod = widget.paymentMethods.first;
+    _methods = List<Map<String, dynamic>>.from(widget.paymentMethods);
+    if (_methods.isNotEmpty) {
+      _selectedMethod = _methods.first;
     }
+    _refreshMethodsLive();
+  }
+
+  Future<void> _refreshMethodsLive() async {
+    final fresh = await WalletApiService.getPaymentMethods(forceRefresh: true);
+    if (!mounted || fresh.isEmpty) return;
+    setState(() {
+      _methods = fresh;
+      if (_selectedMethod == null || !_methods.any((m) => m['id'] == _selectedMethod?['id'])) {
+        _selectedMethod = _methods.first;
+      }
+    });
   }
 
   @override
@@ -1048,9 +1096,9 @@ class _DepositSheetModalState extends State<DepositSheetModal> {
                     // Payment Method Selector
                     const Text('Select Payment Method', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
-                    if (widget.paymentMethods.isNotEmpty)
+                    if (_methods.isNotEmpty)
                       Row(
-                        children: widget.paymentMethods.map((pm) {
+                        children: _methods.map((pm) {
                           final isSelected = _selectedMethod?['id'] == pm['id'];
                           final code = (pm['code'] ?? '').toString().toLowerCase();
                           return Expanded(
@@ -1210,7 +1258,7 @@ class _DepositSheetModalState extends State<DepositSheetModal> {
                                   ),
                                   if (_screenshotFile != null)
                                     Text(
-                                      _screenshotFile!.path.split(Platform.pathSeparator).last,
+                                      _screenshotFile!.path.split(RegExp(r'[/\\]')).last,
                                       style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
                                     ),
                                 ],

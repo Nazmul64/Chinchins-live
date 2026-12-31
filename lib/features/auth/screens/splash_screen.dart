@@ -46,33 +46,55 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     _checkAuthentication();
   }
 
+  bool _isRasterImageUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return false;
+    final lower = raw.split('?').first.toLowerCase();
+    if (!(lower.startsWith('http://') || lower.startsWith('https://'))) return false;
+    // Skip SVGs, videos, SVGA, Lottie JSON — Flutter's raster image decoder cannot decode them
+    if (lower.endsWith('.svg') ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.m4v') ||
+        lower.endsWith('.svga') ||
+        lower.endsWith('.json')) {
+      return false;
+    }
+    return lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif');
+  }
+
+  void _safePrecache(String? url) {
+    if (!_isRasterImageUrl(url) || !mounted) return;
+    precacheImage(
+      CachedNetworkImageProvider(url!),
+      context,
+      onError: (_, __) {},
+    ).catchError((_) {});
+  }
+
   void _precachePackageAndGiftImages() {
     try {
-      // 1. Precache fallback & cached gifts in memory
+      // 1. Precache fallback & cached gifts in memory (raster images only)
       final gifts = GiftsApiService.cachedCatalog ?? GiftsApiService.getFallbackGifts();
       for (final g in gifts) {
-        final icon = g.iconUrl;
-        if (icon.isNotEmpty && (icon.startsWith('http://') || icon.startsWith('https://'))) {
-          precacheImage(CachedNetworkImageProvider(icon), context).catchError((_) => null);
-        }
+        _safePrecache(g.iconUrl);
       }
 
-      // 2. Precache diamond packages & payment icons
+      // 2. Precache diamond packages & payment icons (raster images only)
       final packages = WalletApiService.getCachedPackagesSync();
       for (final pkg in packages) {
         final iconUrl = pkg['icon_url'] ?? pkg['icon'] ?? pkg['image_url'];
-        if (iconUrl != null && iconUrl.toString().startsWith('http')) {
-          precacheImage(CachedNetworkImageProvider(iconUrl.toString()), context).catchError((_) => null);
-        }
+        _safePrecache(iconUrl?.toString());
       }
 
-      // 3. Precache Home Floating VIP / Extra Gems banner image
+      // 3. Precache Home Floating VIP / Extra Gems banner image (skip videos/SVGs)
       final floating = VipCardsApiService.getCachedFloatingBanner();
       if (floating != null) {
-        final bannerImg = floating['image_url']?.toString();
-        if (bannerImg != null && bannerImg.startsWith('http')) {
-          precacheImage(CachedNetworkImageProvider(bannerImg), context).catchError((_) => null);
-        }
+        _safePrecache(floating['image_url']?.toString());
       }
     } catch (_) {}
   }

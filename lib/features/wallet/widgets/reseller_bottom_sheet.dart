@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../models/reseller_model.dart';
@@ -43,11 +45,21 @@ class ResellerBottomSheet extends StatefulWidget {
 class _ResellerBottomSheetState extends State<ResellerBottomSheet> {
   List<ResellerModel> _resellers = [];
   bool _isLoading = true;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
     super.initState();
     _loadResellers();
+    _liveSyncSub = LiveSyncService.instance.onDomains({'resellers'}, () {
+      if (mounted) _loadResellers();
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveSyncSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadResellers() async {

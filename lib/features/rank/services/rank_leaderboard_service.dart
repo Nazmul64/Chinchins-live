@@ -330,15 +330,15 @@ class RankLeaderboardService {
     };
   }
 
-  /// POST /api/svip/shop/redeem — Redeem an SVIP Points Shop item
-  static Future<Map<String, dynamic>> redeemSvipShopItem(int itemId) async {
+  /// POST /api/svip/shop/redeem — Buy/Redeem an SVIP Shop item with Coins (default) or Points
+  static Future<Map<String, dynamic>> redeemSvipShopItem(int itemId, {String mode = 'coins'}) async {
     try {
       final headers = await _getHeaders();
       final res = await http
           .post(
             Uri.parse('${ApiConstants.baseUrl}/svip/shop/redeem'),
             headers: headers,
-            body: jsonEncode({'item_id': itemId}),
+            body: jsonEncode({'item_id': itemId, 'mode': mode}),
           )
           .timeout(const Duration(seconds: 10));
       final decoded = jsonDecode(res.body);
@@ -346,6 +346,144 @@ class RankLeaderboardService {
     } catch (e) {
       debugPrint('[RankLeaderboardService] redeemSvipShopItem error: $e');
     }
-    return {'status': false, 'message': 'Redemption failed'};
+    return {'status': false, 'message': 'Purchase failed'};
+  }
+
+  /// GET /api/svip/gallery — Owned SVIP & Shop items for user's Profile Gallery
+  static Future<List<Map<String, dynamic>>> fetchSvipGallery() async {
+    try {
+      final headers = await _getHeaders();
+      final uri = Uri.parse('${ApiConstants.baseUrl}/svip/gallery?_t=${DateTime.now().millisecondsSinceEpoch}');
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['items'] is List) {
+          return (decoded['items'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchSvipGallery error: $e');
+    }
+    return [];
+  }
+
+  /// POST /api/svip/gallery/{id}/equip — Equip/unequip an owned Gallery item on Profile
+  static Future<Map<String, dynamic>> equipSvipGalleryItem(int id) async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(Uri.parse('${ApiConstants.baseUrl}/svip/gallery/$id/equip'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] equipSvipGalleryItem error: $e');
+    }
+    return {'status': false, 'message': 'Failed to equip item'};
+  }
+
+  /// POST /api/svip/gallery/{id}/gift — Gift an owned Gallery item to another user
+  static Future<Map<String, dynamic>> giftSvipGalleryItem(int id, String recipientId) async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/svip/gallery/$id/gift'),
+            headers: headers,
+            body: jsonEncode({'recipient_id': recipientId}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] giftSvipGalleryItem error: $e');
+    }
+    return {'status': false, 'message': 'Failed to gift item'};
+  }
+
+  /// GET /api/host-profile-backgrounds — Dynamic Admin-uploaded backgrounds for Charm Level, Top Fans, Gifts Received & Gallery
+  static Future<Map<String, String?>> fetchHostProfileBackgrounds() async {
+    try {
+      final headers = await _getHeaders();
+      final uri = Uri.parse('${ApiConstants.baseUrl}/host-profile-backgrounds?_t=${DateTime.now().millisecondsSinceEpoch}');
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['backgrounds'] is Map) {
+          return (decoded['backgrounds'] as Map).map((k, v) => MapEntry(k.toString(), v?.toString()));
+        }
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchHostProfileBackgrounds error: $e');
+    }
+    return {};
+  }
+
+  /// GET /api/users/{userId}/gallery — Target host/user's owned Gallery items
+  static Future<List<Map<String, dynamic>>> fetchUserGallery(String userId) async {
+    try {
+      final headers = await _getHeaders();
+      final uri = Uri.parse('${ApiConstants.baseUrl}/users/$userId/gallery?_t=${DateTime.now().millisecondsSinceEpoch}');
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['items'] is List) {
+          return (decoded['items'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchUserGallery error: $e');
+    }
+    return [];
+  }
+
+  /// GET /api/users/{userId}/close-friends — Host's 3 Close Friend slots + Admin relationship types & coin costs
+  static Future<Map<String, dynamic>> fetchCloseFriends(String userId) async {
+    try {
+      final headers = await _getHeaders();
+      final uri = Uri.parse('${ApiConstants.baseUrl}/users/$userId/close-friends?_t=${DateTime.now().millisecondsSinceEpoch}');
+      final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] fetchCloseFriends error: $e');
+    }
+    return {'status': false, 'slots': <dynamic>[], 'relationship_types': <dynamic>[]};
+  }
+
+  /// POST /api/users/{userId}/close-friends/invite — Send paid Relationship Invite (deducts Coins atomically)
+  static Future<Map<String, dynamic>> inviteCloseFriend({
+    required String hostUserId,
+    required int relationshipGoalId,
+    required String relationshipType,
+    required int slotIndex,
+  }) async {
+    try {
+      final headers = await _getHeaders();
+      final res = await http
+          .post(
+            Uri.parse('${ApiConstants.baseUrl}/users/$hostUserId/close-friends/invite'),
+            headers: headers,
+            body: jsonEncode({
+              'relationship_goal_id': relationshipGoalId,
+              'relationship_type': relationshipType,
+              'slot_index': slotIndex,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (e) {
+      debugPrint('[RankLeaderboardService] inviteCloseFriend error: $e');
+    }
+    return {'status': false, 'message': 'Failed to send invite'};
   }
 }

@@ -70,11 +70,13 @@ class WalletApiService {
       return _cachedBalance;
     }
 
-    final localCached = await FastApiClient.getCached(ApiConstants.walletBalance);
-    if (localCached is Map && localCached['status'] == true && localCached['data'] != null) {
-      _cachedBalance = Map<String, dynamic>.from(localCached['data']);
-      _syncWalletBalanceInBackground();
-      return _cachedBalance;
+    if (!forceRefresh) {
+      final localCached = await FastApiClient.getCached(ApiConstants.walletBalance);
+      if (localCached is Map && localCached['status'] == true && localCached['data'] != null) {
+        _cachedBalance = Map<String, dynamic>.from(localCached['data']);
+        _syncWalletBalanceInBackground();
+        return _cachedBalance;
+      }
     }
 
     return await _syncWalletBalanceInBackground();
@@ -122,23 +124,28 @@ class WalletApiService {
     return _cachedBalance;
   }
 
-  /// 2. Get Active Payment Methods (bKash, Nagad, Rocket, Upay) - Instant SWR
-  static Future<List<Map<String, dynamic>>> getPaymentMethods() async {
-    if (_cachedPaymentMethods.isNotEmpty) {
+  /// 2. Get Active Payment Methods (bKash, Nagad, Rocket, Upay) - Always fetches fresh if cache is empty or forceRefresh=true
+  static Future<List<Map<String, dynamic>>> getPaymentMethods({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedPaymentMethods.isNotEmpty) {
       _syncPaymentMethodsInBackground();
       return _cachedPaymentMethods;
     }
 
-    final cached = await FastApiClient.getCached(ApiConstants.paymentMethods);
-    if (cached is Map && cached['status'] == true && cached['data'] is List) {
-      final rawList = List<Map<String, dynamic>>.from(cached['data']);
-      _cachedPaymentMethods = rawList.where((m) {
-        final active = m['is_active'] ?? m['active'] ?? m['status'];
-        if (active == false || active == 0 || active == '0' || active == 'inactive') return false;
-        return true;
-      }).toList();
-      _syncPaymentMethodsInBackground();
-      return _cachedPaymentMethods;
+    if (!forceRefresh) {
+      final cached = await FastApiClient.getCached(ApiConstants.paymentMethods);
+      if (cached is Map && cached['status'] == true && cached['data'] is List) {
+        final rawList = List<Map<String, dynamic>>.from(cached['data']);
+        final activeList = rawList.where((m) {
+          final active = m['is_active'] ?? m['active'] ?? m['status'];
+          if (active == false || active == 0 || active == '0' || active == 'inactive') return false;
+          return true;
+        }).toList();
+        if (activeList.isNotEmpty) {
+          _cachedPaymentMethods = activeList;
+          _syncPaymentMethodsInBackground();
+          return _cachedPaymentMethods;
+        }
+      }
     }
 
     return await _syncPaymentMethodsInBackground();
@@ -177,17 +184,19 @@ class WalletApiService {
   }
 
   /// 3. Get Coin Recharge Packages with Bonus Gems & Prices (Instant SWR + RAM Memoization)
-  static Future<List<Map<String, dynamic>>> getCoinPackages() async {
-    if (_cachedPackages.isNotEmpty) {
+  static Future<List<Map<String, dynamic>>> getCoinPackages({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedPackages.isNotEmpty) {
       _syncCoinPackagesInBackground();
       return _cachedPackages;
     }
 
-    final cached = await FastApiClient.getCached(ApiConstants.coinPackages);
-    if (cached is Map && cached['status'] == true && cached['data'] is List && (cached['data'] as List).isNotEmpty) {
-      _cachedPackages = List<Map<String, dynamic>>.from(cached['data']);
-      _syncCoinPackagesInBackground();
-      return _cachedPackages;
+    if (!forceRefresh) {
+      final cached = await FastApiClient.getCached(ApiConstants.coinPackages);
+      if (cached is Map && cached['status'] == true && cached['data'] is List && (cached['data'] as List).isNotEmpty) {
+        _cachedPackages = List<Map<String, dynamic>>.from(cached['data']);
+        _syncCoinPackagesInBackground();
+        return _cachedPackages;
+      }
     }
 
     final livePackages = await _syncCoinPackagesInBackground();

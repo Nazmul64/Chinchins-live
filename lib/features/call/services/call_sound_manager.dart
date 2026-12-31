@@ -120,15 +120,14 @@ class CallSoundManager {
   }
 
   static Future<void> stopRingtone() async {
-    if (!_isPlaying && _player == null) return;
+    _isPlaying = false;
+    final p = _player;
+    _player = null;
+    if (p == null) return;
     try {
-      if (_player != null) {
-        await _player!.stop();
-        await _player!.release();
-        await _player!.dispose();
-        _player = null;
-      }
-      _isPlaying = false;
+      await p.stop();
+      await p.release();
+      await p.dispose();
       AppLogger.info('CallSound', 'Calling ringtone stopped and audio focus released.');
     } catch (e, st) {
       AppLogger.error('StopCallSoundError', e, st);

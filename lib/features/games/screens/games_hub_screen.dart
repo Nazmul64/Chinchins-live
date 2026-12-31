@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../services/game_session_api_service.dart';
 import 'embedded_game_webview_screen.dart';
 
@@ -26,15 +28,20 @@ class _GamesHubScreenState extends State<GamesHubScreen> {
   bool _loading = true;
   bool _launching = false;
   final TextEditingController _searchCtrl = TextEditingController();
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
     super.initState();
     _loadAll();
+    _liveSyncSub = LiveSyncService.instance.onDomains({'games'}, () {
+      if (mounted) _loadAll();
+    });
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,6 +10,7 @@ import '../../../core/models/model_profile.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/local_image_cache.dart';
 import '../../../core/services/customer_profile_icon_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../../auth/widgets/logout_confirmation_dialog.dart';
@@ -27,6 +29,7 @@ import '../../../core/models/gift_item.dart';
 import '../../../core/services/gifts_api_service.dart';
 import '../../profile/screens/gifts_received_screen.dart';
 import '../../profile/widgets/gifts_received_card.dart';
+import '../../profile/widgets/my_gallery_card.dart';
 import '../../kyc/screens/kyc_verification_screen.dart';
 import '../../kyc/services/kyc_api_service.dart';
 import '../../bag/screens/my_bag_screen.dart';
@@ -55,6 +58,9 @@ class _MeScreenState extends State<MeScreen> {
   String _kycStatus = 'unverified';
   String? _spendLessBannerBgUrl;
   Map<String, String?> _profileBgs = {};
+  int? _liveLevelNumber;
+  Timer? _liveBalanceTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
@@ -63,8 +69,82 @@ class _MeScreenState extends State<MeScreen> {
     _loadUserProfile();
     _loadKycStatus();
     _loadSpendLessBannerBg();
+    _startLiveBalanceSync();
+    _liveSyncSub = LiveSyncService.instance.stream.listen((event) {
+      if (!mounted) return;
+      if (event.hasAny(['profile_ui', 'vip_cards'])) {
+        _loadSpendLessBannerBg();
+        CustomerProfileIconService.syncIconsBackground().then((_) {
+          if (mounted) setState(() {});
+        });
+      }
+      if (event.hasAny(['gifts', 'badges', 'svip', 'wallet'])) {
+        _loadUserProfile();
+        _loadKycStatus();
+      }
+      if (event.userChanged && event.user != null) {
+        final u = event.user!;
+        final c = int.tryParse('${u['coins'] ?? _myGems}') ?? _myGems;
+        final bn = int.tryParse('${u['beans'] ?? _beans}') ?? _beans;
+        final lvlNum = int.tryParse('${u['level_number'] ?? ''}');
+        final kyc = (u['is_verified'] == true || u['kyc_status'] == 'approved' || u['kyc_status'] == 'verified')
+            ? 'verified'
+            : (u['kyc_status']?.toString() ?? _kycStatus);
+        if (mounted) {
+          setState(() {
+            _myGems = c;
+            _beans = bn;
+            if (lvlNum != null) _liveLevelNumber = lvlNum;
+            if (kyc.isNotEmpty) _kycStatus = kyc;
+          });
+        }
+        _loadUserProfile();
+      }
+    });
     CustomerProfileIconService.syncIconsBackground().then((_) {
       if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveSyncSub?.cancel();
+    _liveBalanceTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startLiveBalanceSync() {
+    _liveBalanceTimer?.cancel();
+    _liveBalanceTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+      if (!mounted) return;
+      try {
+        final b = await WalletApiService.getWalletBalance(forceRefresh: true);
+        if (!mounted || b == null) return;
+        final isLocked = b['is_locked'] == true || b['is_locked'] == 1;
+        if (isLocked) {
+          _liveBalanceTimer?.cancel();
+          await AuthApiService.logout();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Your account has been blocked by Admin.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          return;
+        }
+        final c = int.tryParse('${b['coins'] ?? b['balance'] ?? b['gems'] ?? _myGems}') ?? _myGems;
+        final bn = int.tryParse('${b['beans'] ?? b['earnings'] ?? _beans}') ?? _beans;
+        final lvlNum = int.tryParse('${b['level_number'] ?? ''}');
+        if (c != _myGems || bn != _beans || (lvlNum != null && lvlNum != _liveLevelNumber)) {
+          setState(() {
+            _myGems = c;
+            _beans = bn;
+            if (lvlNum != null) _liveLevelNumber = lvlNum;
+          });
+        }
+      } catch (_) {}
     });
   }
 
@@ -664,10 +744,33 @@ class _MeScreenState extends State<MeScreen> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  'Lv.${_myProfile?.level ?? 1}',
+                                  'Lv.${_liveLevelNumber ?? _myProfile?.level ?? 1}',
                                   style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
                                 ),
                               ),
+
+                              // Live Verified Badge (auto-appears immediately on KYC approval via LiveSync)
+                              if (_kycStatus == 'verified' || _kycStatus == 'approved' || (_myProfile?.isVerified == true))
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFF10B981), Color(0xFF059669)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.verified_rounded, color: Colors.white, size: 11),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Verified',
+                                        style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -1111,6 +1214,12 @@ class _MeScreenState extends State<MeScreen> {
                 GiftsReceivedCard(
                   userId: _myProfile?.effectiveAccountId ?? _myProfile?.id ?? 'me',
                   model: _myProfile,
+                  bgImageUrl: _profileBgs['gifts_received_bg'],
+                ),
+                const SizedBox(height: 14),
+
+                // 8. My Gallery Showcase (Owned SVIP, Props, Gifts — Use on Profile / Gift to Friend)
+                MyGalleryCard(
                   bgImageUrl: _profileBgs['gifts_received_bg'],
                 ),
                 const SizedBox(height: 16),

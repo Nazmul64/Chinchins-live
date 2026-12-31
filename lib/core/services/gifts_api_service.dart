@@ -15,6 +15,13 @@ class GiftsApiService {
   static Map<String, int> _categoriesMemCache = {};
   static int? _userCoinBalance;
 
+  /// Clear in-memory gift caches when Admin updates gifts/categories or a new gift arrives
+  static void invalidateCache() {
+    _catalogMemCache = null;
+    _categoriesMemCache.clear();
+    _receivedGiftsMemCache.clear();
+  }
+
   /// Safe JSON decode
   static dynamic _safeJsonDecode(String body) {
     try {

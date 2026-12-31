@@ -166,7 +166,7 @@ class _RechargeGemsSheetState extends State<RechargeGemsSheet> {
 
   Future<void> _fetchUserGems() async {
     try {
-      final balanceData = await WalletApiService.getWalletBalance();
+      final balanceData = await WalletApiService.getWalletBalance(forceRefresh: true);
       if (balanceData != null && mounted) {
         final gems = _parseInt(balanceData['coins'] ?? balanceData['gems'] ?? balanceData['balance'], 60);
         setState(() {
@@ -291,7 +291,7 @@ class _RechargeGemsSheetState extends State<RechargeGemsSheet> {
         builder: (context) => PaymentOptionsScreen(
           selectedPackage: selectedPkg,
           onRechargeSuccess: () async {
-            await WalletApiService.getWalletBalance();
+            await WalletApiService.getWalletBalance(forceRefresh: true);
             widget.onRechargeSuccess?.call();
           },
         ),

@@ -92,59 +92,75 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
   }
 
   void _subscribeSignalingEvents() {
-    _wsCancelledSub = SignalingService().onCallCancelled.listen((data) {
+    bool _matchesThisCall(Map<String, dynamic> data) {
       final payload = (data['data'] is Map) ? data['data'] as Map<String, dynamic> : data;
-      final dynamic evCallId = payload['call_id'] ?? payload['id'] ?? payload['session_id'] ?? data['call_id'] ?? data['id'];
-      final dynamic evChannel = payload['channel_name'] ?? payload['room_name'] ?? payload['channel'] ?? data['channel_name'] ?? data['room_name'];
+      final dynamic evCallId = payload['call_id'] ?? payload['call_session_id'] ?? payload['id'] ?? payload['session_id'] ?? data['call_id'] ?? data['id'];
+      final dynamic evChannel = payload['channel_name'] ?? payload['room_name'] ?? payload['room_id'] ?? payload['channel'] ?? data['channel_name'] ?? data['room_name'];
       final bool matchesCallId = evCallId != null && widget.callId != null && evCallId.toString() == widget.callId.toString();
       final bool matchesChannel = evChannel != null && widget.channelName != null && widget.channelName!.isNotEmpty && evChannel.toString() == widget.channelName.toString();
-      if (!matchesCallId && !matchesChannel) return;
+      // If event carries neither callId nor channel, still dismiss the active incoming call
+      if (evCallId == null && evChannel == null) return true;
+      return matchesCallId || matchesChannel;
+    }
+
+    _wsCancelledSub = SignalingService().onCallCancelled.listen((data) {
+      if (!_matchesThisCall(data)) return;
       _stopRingtoneAndDismiss('Call cancelled by caller');
     });
     _wsEndedSub = SignalingService().onCallEnded.listen((data) {
-      final payload = (data['data'] is Map) ? data['data'] as Map<String, dynamic> : data;
-      final dynamic evCallId = payload['call_id'] ?? payload['id'] ?? payload['session_id'] ?? data['call_id'] ?? data['id'];
-      final dynamic evChannel = payload['channel_name'] ?? payload['room_name'] ?? payload['channel'] ?? data['channel_name'] ?? data['room_name'];
-      final bool matchesCallId = evCallId != null && widget.callId != null && evCallId.toString() == widget.callId.toString();
-      final bool matchesChannel = evChannel != null && widget.channelName != null && widget.channelName!.isNotEmpty && evChannel.toString() == widget.channelName.toString();
-      if (!matchesCallId && !matchesChannel) return;
+      if (!_matchesThisCall(data)) return;
       _stopRingtoneAndDismiss('Call ended by caller');
     });
     _wsMissedSub = SignalingService().onCallMissed.listen((data) {
-      final payload = (data['data'] is Map) ? data['data'] as Map<String, dynamic> : data;
-      final dynamic evCallId = payload['call_id'] ?? payload['id'] ?? data['call_id'] ?? data['id'];
-      if (evCallId != null && widget.callId != null && evCallId.toString() == widget.callId.toString()) {
-        _stopRingtoneAndDismiss('Missed call (timeout)');
-      }
+      if (!_matchesThisCall(data)) return;
+      _stopRingtoneAndDismiss('Missed call (timeout)');
     });
   }
 
   void _startStatusPolling() {
-    if (widget.callId == null) return;
+    if (widget.callId == null && (widget.channelName == null || widget.channelName!.isEmpty)) return;
     _statusPollTimer?.cancel();
-    _statusPollTimer = Timer.periodic(const Duration(milliseconds: 6000), (timer) async {
+    _statusPollTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) async {
       if (!mounted || _isProcessingAction) {
         timer.cancel();
         return;
       }
       final statusData = await CallApiService.getCallStatus(
-        widget.callId!,
+        widget.callId ?? 0,
         channelName: widget.channelName,
       );
       if (!mounted || _isProcessingAction) return;
       if (statusData != null) {
-        final status = (statusData['status'] ?? statusData['data']?['status'])?.toString().toLowerCase();
-        final isRinging = statusData['is_ringing'] == true || statusData['data']?['is_ringing'] == true;
-        final isActive = statusData['is_active'] == true || statusData['data']?['is_active'] == true;
+        final nested = statusData['data'] is Map ? statusData['data'] as Map : null;
+        final status = (nested?['status'] ?? statusData['status'] ?? statusData['call_status'])?.toString().toLowerCase() ?? '';
+        final isTerminated = statusData['is_terminated'] == true || nested?['is_terminated'] == true;
+        final isRinging = statusData['is_ringing'] == true || nested?['is_ringing'] == true;
+        final isActive = statusData['is_active'] == true || nested?['is_active'] == true;
+
+        const terminatedStatuses = {
+          'cancelled',
+          'caller_cancelled',
+          'ended',
+          'completed',
+          'rejected',
+          'declined',
+          'missed',
+          'failed',
+          'timeout',
+        };
+
+        if (isTerminated || terminatedStatuses.contains(status)) {
+          timer.cancel();
+          _stopRingtoneAndDismiss(
+            (status == 'cancelled' || status == 'caller_cancelled')
+                ? 'Call cancelled by caller'
+                : 'Call ended',
+          );
+          return;
+        }
 
         // Never dismiss if server still reports call is ringing or active
         if (isRinging || isActive) return;
-
-        // Only dismiss if the caller explicitly cancelled the call
-        if (status == 'cancelled' || status == 'caller_cancelled') {
-          timer.cancel();
-          _stopRingtoneAndDismiss('Call cancelled by caller');
-        }
       }
     });
   }

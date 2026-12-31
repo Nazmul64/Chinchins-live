@@ -47,12 +47,15 @@ class VipCardsApiService {
       final token = await AuthApiService.getToken();
       final headers = <String, String>{
         'Accept': 'application/json',
+        'Cache-Control': 'no-cache',
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
+      final ts = DateTime.now().millisecondsSinceEpoch;
       for (final endpoint in candidateEndpoints) {
         try {
-          final url = Uri.parse(endpoint);
+          final sep = endpoint.contains('?') ? '&' : '?';
+          final url = Uri.parse('$endpoint${sep}_t=$ts');
           final response = await http.get(url, headers: headers).timeout(const Duration(seconds: 8));
 
           if (response.statusCode == 200) {
@@ -123,12 +126,15 @@ class VipCardsApiService {
       final token = await AuthApiService.getToken();
       final headers = <String, String>{
         'Accept': 'application/json',
+        'Cache-Control': 'no-cache',
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
+      final ts = DateTime.now().millisecondsSinceEpoch;
       for (final endpoint in candidateEndpoints) {
         try {
-          final url = Uri.parse(endpoint);
+          final sep = endpoint.contains('?') ? '&' : '?';
+          final url = Uri.parse('$endpoint${sep}_t=$ts');
           final response = await http.get(url, headers: headers).timeout(const Duration(seconds: 4));
           if (response.statusCode == 200) {
             final decoded = jsonDecode(response.body);

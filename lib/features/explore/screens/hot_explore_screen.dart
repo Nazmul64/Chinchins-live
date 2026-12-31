@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/hive_cache_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -47,6 +48,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
   String _searchQuery = '';
   StreamSubscription? _liveEndedSub;
   StreamSubscription? _streamStatusSub;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   bool get wantKeepAlive => true;
@@ -65,21 +67,28 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
       _models = [];
     }
 
-    // 2. Auto-fetch feed immediately upon screen entry in background (PostFrameCallback)
+    // 2. Auto-fetch feed immediately upon screen entry with resilient sub-second retry if empty
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadHomeFeed(forceNetwork: true);
-      // Instant post-login/register safety retry if first fetch settled before auth token write
-      Future.delayed(const Duration(milliseconds: 650), () {
-        if (mounted && _models.isEmpty) {
-          _loadHomeFeed(forceNetwork: true);
-        }
-      });
+      for (final delayMs in [450, 1200, 2600]) {
+        Future.delayed(Duration(milliseconds: delayMs), () {
+          if (mounted && _models.isEmpty) {
+            _loadHomeFeed(forceNetwork: true);
+          }
+        });
+      }
     });
 
     // 3. Real-time sync: When any host starts or ends a live stream, refresh explore feed immediately
     _liveEndedSub = SignalingService().onLiveStreamEnded.listen((_) {
       if (mounted) _loadHomeFeed(forceNetwork: true);
     });
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'hosts', 'gift_ticker', 'gifts', 'badges', 'svip'},
+      () {
+        if (mounted) _loadHomeFeed(forceNetwork: true);
+      },
+    );
     _streamStatusSub = SignalingService().onStreamStatusChanged.listen((data) {
       final status = (data['status'] ?? data['action'])?.toString().toLowerCase();
       if (mounted && (status == 'live' || status == 'active' || status == 'ended' || status == 'closed' || status == 'stopped')) {
@@ -100,6 +109,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _liveEndedSub?.cancel();
     _streamStatusSub?.cancel();
     super.dispose();

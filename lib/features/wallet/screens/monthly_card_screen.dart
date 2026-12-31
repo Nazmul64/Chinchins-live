@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
@@ -32,6 +33,7 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
 
   Timer? _countdownTimer;
   Timer? _sliderTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
   final PageController _sliderController = PageController();
   int _currentSlide = 0;
   int _remainingSeconds = 604740; // Default 7 days
@@ -55,6 +57,13 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
 
     _loadCardsAndSession();
     _startTimerTicker();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'vip_cards', 'rewards', 'wallet'},
+      () {
+        if (mounted) _loadCardsAndSession();
+      },
+      onUserChange: true,
+    );
   }
 
   static List<Map<String, dynamic>> _getDefaultMonthlyCards() {
@@ -123,7 +132,7 @@ class _MonthlyCardScreenState extends State<MonthlyCardScreen> with TickerProvid
   }
 
   Future<void> _loadCardsAndSession() async {
-    final balanceData = await WalletApiService.getWalletBalance().catchError((_) => null);
+    final balanceData = await WalletApiService.getWalletBalance(forceRefresh: true).catchError((_) => null);
     final vipData = await VipCardsApiService.getVipCards(forceRefresh: true).catchError((_) => <String, dynamic>{});
     final subData = await VipCardsApiService.getMySubscriptions().catchError((_) => null);
 

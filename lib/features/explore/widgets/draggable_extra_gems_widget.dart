@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../games/screens/games_hub_screen.dart';
 import '../../wallet/screens/monthly_card_screen.dart';
@@ -33,6 +34,7 @@ class _DraggableExtraGemsWidgetState extends State<DraggableExtraGemsWidget>
   bool _isExpanded = false;
   bool _wentToBackground = false;
   Timer? _autoShrinkTimer;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   String _mediaUrl = '';
   bool _isVideo = false;
@@ -98,10 +100,17 @@ class _DraggableExtraGemsWidgetState extends State<DraggableExtraGemsWidget>
 
     // Always force-refresh from Admin Panel API so newly uploaded videos & action toggles apply immediately
     _loadBannerConfig();
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'vip_cards', 'global'},
+      () {
+        if (mounted) _loadBannerConfig();
+      },
+    );
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _autoShrinkTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -196,12 +205,14 @@ class _DraggableExtraGemsWidgetState extends State<DraggableExtraGemsWidget>
   Widget _buildMediaContent({required bool isExpanded}) {
     if (_mediaUrl.isNotEmpty && _isVideo) {
       return SizedBox.expand(
+        key: ValueKey('video|$_mediaUrl'),
         child: buildFloatingPromoVideo(_mediaUrl),
       );
     }
 
     if (_mediaUrl.isNotEmpty) {
       return CachedImageLoader(
+        key: ValueKey('img|$_mediaUrl'),
         imageUrl: _mediaUrl,
         width: double.infinity,
         height: double.infinity,
@@ -280,20 +291,25 @@ class _DraggableExtraGemsWidgetState extends State<DraggableExtraGemsWidget>
           final areaWidth = constraints.maxWidth;
           final areaHeight = constraints.maxHeight;
 
-          // Compact size: noticeably larger so diamonds & text are super clear
+          // Compact size: full-width video card matching the portrait promo aspect ratio
           final double compactWidth = _isVideo
-              ? (areaWidth * 0.48).clamp(185.0, 224.0).toDouble()
-              : (areaWidth * 0.34).clamp(132.0, 156.0).toDouble();
-          final double compactHeight = compactWidth;
+              ? (areaWidth * 0.44).clamp(168.0, 210.0).toDouble()
+              : (areaWidth * 0.36).clamp(138.0, 166.0).toDouble();
+          final double compactHeight = _isVideo
+              ? (compactWidth * 1.32).clamp(210.0, 275.0).toDouble()
+              : compactWidth;
 
           // Expanded intro size: near full-width, crystal clear centered hero view
-          final double expandedSize = math.min(
-            areaWidth * 0.94,
-            areaHeight * 0.62,
-          ).clamp(260.0, 440.0).toDouble();
+          final double expandedWidth = math.min(
+            areaWidth * 0.86,
+            areaHeight * 0.56,
+          ).clamp(260.0, 380.0).toDouble();
+          final double expandedHeight = _isVideo
+              ? (expandedWidth * 1.28).clamp(320.0, areaHeight * 0.72).toDouble()
+              : expandedWidth;
 
-          final double currentWidth = _isExpanded ? expandedSize : compactWidth;
-          final double currentHeight = _isExpanded ? expandedSize : compactHeight;
+          final double currentWidth = _isExpanded ? expandedWidth : compactWidth;
+          final double currentHeight = _isExpanded ? expandedHeight : compactHeight;
 
           final double compactLeft = _position.dx
               .clamp(8.0, math.max(8.0, areaWidth - compactWidth - 8.0))
@@ -303,10 +319,10 @@ class _DraggableExtraGemsWidgetState extends State<DraggableExtraGemsWidget>
               .toDouble();
 
           final double currentLeft = _isExpanded
-              ? (areaWidth - expandedSize) / 2
+              ? (areaWidth - expandedWidth) / 2
               : compactLeft;
           final double currentTop = _isExpanded
-              ? (areaHeight - expandedSize) / 2
+              ? (areaHeight - expandedHeight) / 2
               : compactTop;
 
           return Stack(

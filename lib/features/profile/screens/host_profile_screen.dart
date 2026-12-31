@@ -17,6 +17,12 @@ import '../../call/services/streaming_service.dart';
 import '../../chat/screens/chat_detail_screen.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/gifts_api_service.dart';
+import '../../../core/services/live_sync_service.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
+import '../../rank/services/rank_leaderboard_service.dart';
+import '../../wallet/screens/wallet_screen.dart';
 import '../../wallet/widgets/recharge_gems_sheet.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../../auth/services/auth_api_service.dart';
@@ -43,11 +49,22 @@ class _HostProfileScreenState extends State<HostProfileScreen>
   late AnimationController _shakeController;
   bool _showMiniLivePreview = true;
 
+  // Dynamic Close Friends (0/3) + Relationship Invite + Host Gallery (Live AJAX Sync)
+  List<Map<String, dynamic>> _closeFriendSlots = [];
+  List<Map<String, dynamic>> _relationshipTypes = [];
+  List<Map<String, dynamic>> _hostGallery = [];
+  Map<String, String?> _cardBgs = {};
+  int _viewerCoins = 0;
+  String _myUserName = 'You';
+  String _myUserAvatar = '';
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
+
   @override
   void initState() {
     super.initState();
     _currentModel = widget.model;
     _selectedGalleryIndex = 0;
+    _viewerCoins = WalletApiService.getCachedCoins();
 
     _shakeController = AnimationController(
       vsync: this,
@@ -58,6 +75,22 @@ class _HostProfileScreenState extends State<HostProfileScreen>
     _giftsData = GiftsApiService.getCachedReceivedGifts(widget.model.id);
     _loadHostGifts();
     _loadFullProfile();
+    _loadCloseFriends();
+    _loadHostGallery();
+    _loadCardBackgrounds();
+    _loadMyIdentity();
+
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'hosts', 'gifts', 'svip', 'wallet', 'profile_ui', 'global'},
+      () {
+        if (!mounted) return;
+        _loadHostGifts(forceRefresh: true);
+        _loadCloseFriends();
+        _loadHostGallery();
+        _loadCardBackgrounds();
+      },
+      onUserChange: true,
+    );
 
     // Trigger RESTful profile view notification & auto-callback
     _triggerProfileViewAndAutoCallback();
@@ -68,6 +101,62 @@ class _HostProfileScreenState extends State<HostProfileScreen>
         _emitHeart();
       }
     });
+  }
+
+  Future<void> _loadMyIdentity() async {
+    try {
+      final u = await AuthApiService.getSavedUser();
+      if (u != null && mounted) {
+        setState(() {
+          _myUserName = u['name']?.toString() ?? u['username']?.toString() ?? 'You';
+          _myUserAvatar = u['avatar']?.toString() ?? u['profile_photo']?.toString() ?? '';
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadCloseFriends() async {
+    final data = await RankLeaderboardService.fetchCloseFriends(widget.model.id);
+    if (!mounted) return;
+    final rawSlots = data['slots'] is List ? data['slots'] as List : [];
+    final rawTypes = data['relationship_types'] is List ? data['relationship_types'] as List : [];
+    setState(() {
+      _closeFriendSlots = rawSlots.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      _relationshipTypes = rawTypes.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      if (data['viewer_coins'] != null) {
+        _viewerCoins = int.tryParse('${data['viewer_coins']}') ?? _viewerCoins;
+      }
+    });
+  }
+
+  Future<void> _loadHostGallery() async {
+    final items = await RankLeaderboardService.fetchUserGallery(widget.model.id);
+    if (!mounted) return;
+    setState(() => _hostGallery = items);
+  }
+
+  Future<void> _loadCardBackgrounds() async {
+    final bgs = await RankLeaderboardService.fetchHostProfileBackgrounds();
+    if (!mounted) return;
+    setState(() => _cardBgs = bgs);
+  }
+
+  Widget _withCardBg(String? bgUrl, Widget child, {double radius = 16, double scrimAlpha = 0.45}) {
+    if (bgUrl == null || bgUrl.isEmpty) return child;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CachedImageLoader(imageUrl: bgUrl, fit: BoxFit.cover),
+          ),
+          Positioned.fill(
+            child: Container(color: Colors.black.withValues(alpha: scrimAlpha)),
+          ),
+          child,
+        ],
+      ),
+    );
   }
 
   Future<void> _loadFullProfile() async {
@@ -108,8 +197,8 @@ class _HostProfileScreenState extends State<HostProfileScreen>
     ProfileApiService.recordProfileView(widget.model.id);
   }
 
-  Future<void> _loadHostGifts() async {
-    final data = await GiftsApiService.getReceivedGifts(widget.model.id);
+  Future<void> _loadHostGifts({bool forceRefresh = false}) async {
+    final data = await GiftsApiService.getReceivedGifts(widget.model.id, forceRefresh: forceRefresh);
     if (mounted && data != null) {
       setState(() {
         _giftsData = data;
@@ -119,6 +208,7 @@ class _HostProfileScreenState extends State<HostProfileScreen>
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _shakeController.dispose();
     _heartTimer?.cancel();
     super.dispose();
@@ -832,7 +922,7 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                             ),
                           ],
 
-                          // 1. Close Friends (0/3) 3 Cards matching Screenshot 3
+                          // 1. Dynamic Close Friends (X/3) 3 Cards with Live Relationship Invite Popup
                           Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
@@ -848,9 +938,9 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                               children: [
                                 Row(
                                   children: [
-                                    const Text(
-                                      'Close Friends (0/3)',
-                                      style: TextStyle(
+                                    Text(
+                                      'Close Friends (${_closeFriendSlots.length}/3)',
+                                      style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 14,
                                         fontWeight: FontWeight.bold,
@@ -866,56 +956,108 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                 ),
                                 const SizedBox(height: 12),
                                 Row(
-                                  children: List.generate(
-                                    3,
-                                    (index) => Expanded(
-                                      child: Container(
-                                        margin: EdgeInsets.only(
-                                          left: index == 0 ? 0 : 4,
-                                          right: index == 2 ? 0 : 4,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF272438), // Distinct rounded card
-                                          borderRadius: BorderRadius.circular(16),
-                                          border: Border.all(
-                                            color: Colors.white.withValues(alpha: 0.05),
+                                  children: List.generate(3, (index) {
+                                    final Map<String, dynamic>? filled = _closeFriendSlots
+                                        .cast<Map<String, dynamic>?>()
+                                        .firstWhere(
+                                          (s) => int.tryParse('${s?['slot_index']}') == index,
+                                          orElse: () => null,
+                                        );
+                                    final bool isFilled = filled != null;
+                                    final friendAvatar = filled?['friend_avatar']?.toString() ?? '';
+                                    final friendName = filled?['friend_name']?.toString() ?? '';
+                                    final relType = filled?['relationship_type']?.toString() ?? 'Friend';
+
+                                    return Expanded(
+                                      child: GestureDetector(
+                                        onTap: isFilled ? null : () => _openRelationshipInviteSheet(index),
+                                        child: Container(
+                                          margin: EdgeInsets.only(
+                                            left: index == 0 ? 0 : 4,
+                                            right: index == 2 ? 0 : 4,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                                          decoration: BoxDecoration(
+                                            color: isFilled ? const Color(0xFF2F2140) : const Color(0xFF272438),
+                                            borderRadius: BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: isFilled
+                                                  ? const Color(0xFFFFCA28).withValues(alpha: 0.55)
+                                                  : Colors.white.withValues(alpha: 0.05),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Container(
+                                                width: 44,
+                                                height: 44,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: const Color(0xFF3A354D),
+                                                  border: isFilled
+                                                      ? Border.all(color: const Color(0xFFFFCA28), width: 1.6)
+                                                      : null,
+                                                ),
+                                                clipBehavior: Clip.antiAlias,
+                                                child: isFilled
+                                                    ? (friendAvatar.isNotEmpty
+                                                        ? CachedImageLoader(imageUrl: friendAvatar, fit: BoxFit.cover)
+                                                        : const Icon(Icons.person_rounded, color: Colors.white, size: 22))
+                                                    : const Center(
+                                                        child: Icon(
+                                                          Icons.chair_rounded,
+                                                          color: Colors.white70,
+                                                          size: 22,
+                                                        ),
+                                                      ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              if (isFilled) ...[
+                                                Text(
+                                                  friendName,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  textAlign: TextAlign.center,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 3),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFFFFCA28).withValues(alpha: 0.2),
+                                                    borderRadius: BorderRadius.circular(8),
+                                                  ),
+                                                  child: Text(
+                                                    relType,
+                                                    style: const TextStyle(
+                                                      color: Color(0xFFFFD54F),
+                                                      fontSize: 9.5,
+                                                      fontWeight: FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ] else
+                                                const Text(
+                                                  'Waiting for\nsomeone',
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    color: Colors.white54,
+                                                    fontSize: 10.5,
+                                                    height: 1.25,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Container(
-                                              width: 44,
-                                              height: 44,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: const Color(0xFF3A354D),
-                                              ),
-                                              child: const Center(
-                                                child: Icon(
-                                                  Icons.chair_rounded,
-                                                  color: Colors.white70,
-                                                  size: 22,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(height: 10),
-                                            const Text(
-                                              'Waiting for\nsomeone',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                color: Colors.white54,
-                                                fontSize: 10.5,
-                                                height: 1.25,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
                                       ),
-                                    ),
-                                  ),
+                                    );
+                                  }),
                                 ),
                               ],
                             ),
@@ -1013,8 +1155,12 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                           ),
                           const SizedBox(height: 14),
 
-                          // 5. Gifts Received > Card (Screenshot 1 & 2)
-                          GiftsReceivedCard(userId: model.id, model: model),
+                          // 5. Gifts Received > Card (with Dynamic Admin Background Image)
+                          GiftsReceivedCard(
+                            userId: model.id,
+                            model: model,
+                            bgImageUrl: _cardBgs['gifts_received_bg'],
+                          ),
                           const SizedBox(height: 14),
 
                           // 6. Gallery Card matching Screenshot 1 & 2
@@ -1480,10 +1626,9 @@ class _HostProfileScreenState extends State<HostProfileScreen>
   Widget _buildCharmAndFansRow(ModelProfile model) {
     return Row(
       children: [
-        // Left: Charm Level Badge matching Screenshot 1 & 3
+        // Left: Charm Level Badge (with Dynamic Admin Background Image)
         Expanded(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [Color(0xFF2C1935), Color(0xFF1B1325)],
@@ -1496,7 +1641,11 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                 width: 0.8,
               ),
             ),
-            child: Row(
+            child: _withCardBg(
+              _cardBgs['charm_level_bg'],
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(
               children: [
                 // Diamond icon in gold rounded diamond box
                 Container(
@@ -1572,16 +1721,17 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                 ),
               ],
             ),
+              ),
+            ),
           ),
         ),
         const SizedBox(width: 10),
 
-        // Right: Top Fans Badge matching Screenshot 1 & 3
+        // Right: Top Fans Badge (with Dynamic Admin Background Image)
         Expanded(
           child: GestureDetector(
             onTap: () => _showTopFansSheet(model),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [Color(0xFF1E2248), Color(0xFF141732)],
@@ -1594,7 +1744,11 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                   width: 0.8,
                 ),
               ),
-              child: Row(
+              child: _withCardBg(
+                _cardBgs['top_fans_bg'],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  child: Row(
                 children: [
                   Stack(
                     clipBehavior: Clip.none,
@@ -1662,21 +1816,287 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                 ],
               ),
             ),
+              ),
+            ),
           ),
         ),
       ],
     );
   }
 
+  Future<void> _openRelationshipInviteSheet(int slotIndex) async {
+    final types = _relationshipTypes.isNotEmpty
+        ? _relationshipTypes
+        : [
+            {'id': 0, 'title': 'Couple', 'icon': '💑', 'gift_name': 'Love Ring', 'coin_cost': 5000, 'description': 'Present a Love Ring and invite to be your Couple.'},
+            {'id': 0, 'title': 'Bestie', 'icon': '👯', 'gift_name': 'Star Crown', 'coin_cost': 3000, 'description': 'Present a Star Crown and invite to be your Bestie.'},
+            {'id': 0, 'title': 'Soulmate', 'icon': '💖', 'gift_name': 'Flower Girl', 'coin_cost': 10000, 'description': 'Present a Flower Girl and invite to be your Soulmate.'},
+          ];
+
+    int selectedIdx = 0;
+    bool sending = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final sel = types[selectedIdx];
+          final title = sel['title']?.toString() ?? 'Soulmate';
+          final icon = sel['icon']?.toString() ?? '💖';
+          final giftName = sel['gift_name']?.toString() ?? '$title Gift';
+          final cost = int.tryParse('${sel['coin_cost'] ?? 5000}') ?? 5000;
+          final goalId = int.tryParse('${sel['id'] ?? 0}') ?? 0;
+
+          return Container(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFFFF3D6), Color(0xFFFFE4B5)],
+              ),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const SizedBox(width: 28),
+                      const Expanded(
+                        child: Text(
+                          'Relationship',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFF1F162B), fontSize: 18, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.pop(sheetCtx),
+                        child: const Icon(Icons.close_rounded, color: Color(0xFF3F354D), size: 24),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Tabs: Couple | Bestie | Soulmate (Admin-configurable!)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: List.generate(types.length, (i) {
+                        final active = i == selectedIdx;
+                        return GestureDetector(
+                          onTap: () => setSheetState(() => selectedIdx = i),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: active ? Colors.white : Colors.black.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            child: Text(
+                              types[i]['title']?.toString() ?? 'Friend',
+                              style: TextStyle(
+                                color: active ? const Color(0xFF1F162B) : Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Golden Gradient Couple Banner matching reference screenshot
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFF5B727), Color(0xFFE58C45)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Column(
+                              children: [
+                                CircleAvatar(
+                                  radius: 30,
+                                  backgroundColor: Colors.white24,
+                                  backgroundImage: _myUserAvatar.isNotEmpty
+                                      ? NetworkImage(CachedImageLoader.normalize(_myUserAvatar))
+                                      : null,
+                                  child: _myUserAvatar.isEmpty
+                                      ? const Icon(Icons.person, color: Colors.white, size: 28)
+                                      : null,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _myUserName,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              child: Text(icon, style: const TextStyle(fontSize: 30)),
+                            ),
+                            Column(
+                              children: [
+                                CircleAvatar(
+                                  radius: 30,
+                                  backgroundColor: Colors.white24,
+                                  backgroundImage: _currentModel.avatarUrl.isNotEmpty
+                                      ? NetworkImage(CachedImageLoader.normalize(_currentModel.avatarUrl))
+                                      : null,
+                                  child: _currentModel.avatarUrl.isEmpty
+                                      ? const Icon(Icons.person, color: Colors.white, size: 28)
+                                      : null,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _currentModel.name,
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.88),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF3D6),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Center(child: Text(icon, style: const TextStyle(fontSize: 24))),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      giftName,
+                                      style: const TextStyle(color: Color(0xFF1F162B), fontSize: 14.5, fontWeight: FontWeight.w900),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'Present $giftName and invite ${_currentModel.name} to be your $title.',
+                                      style: const TextStyle(color: Color(0xFF5A4E69), fontSize: 12, height: 1.3),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE91E63),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                      ),
+                      onPressed: sending
+                          ? null
+                          : () async {
+                              setSheetState(() => sending = true);
+                              final res = await RankLeaderboardService.inviteCloseFriend(
+                                hostUserId: _currentModel.id,
+                                relationshipGoalId: goalId,
+                                relationshipType: title,
+                                slotIndex: slotIndex,
+                              );
+                              if (!mounted) return;
+                              setSheetState(() => sending = false);
+                              final ok = res['status'] == true || res['success'] == true;
+                              if (ok) {
+                                final rem = int.tryParse('${res['remaining_coins'] ?? _viewerCoins}') ?? _viewerCoins;
+                                WalletApiService.updateCachedCoins(rem);
+                                Navigator.pop(sheetCtx);
+                                _loadCloseFriends();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(res['message']?.toString() ?? 'Invited successfully!'),
+                                    backgroundColor: const Color(0xFF10B981),
+                                  ),
+                                );
+                              } else {
+                                final msg = res['message']?.toString() ?? 'Failed to invite';
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(msg), backgroundColor: Colors.redAccent),
+                                );
+                                if (msg.toLowerCase().contains('insufficient') || msg.toLowerCase().contains('coin')) {
+                                  Navigator.pop(sheetCtx);
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const WalletScreen(initialTabIndex: 0)),
+                                  );
+                                  if (mounted) _loadCloseFriends();
+                                }
+                              }
+                            },
+                      child: sending
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : Text(
+                              'Invite as $title  •  💎 $cost Coins',
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  bool _isVideoAsset(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final l = url.toLowerCase();
+    return l.contains('.mp4') || l.contains('.webm') || l.contains('.mov') || l.contains('.m4v');
+  }
+
   Widget _buildGallerySection() {
+    final galleryBg = _cardBgs['gallery_bg'];
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [
-            Color(0xFF2E1722), // Warm copper/pink glow
-            Color(0xFF1A1325), // Dark purple
+            Color(0xFF2E1722),
+            Color(0xFF1A1325),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -1687,68 +2107,113 @@ class _HostProfileScreenState extends State<HostProfileScreen>
           width: 0.8,
         ),
       ),
-      child: Column(
+      child: _withCardBg(
+        galleryBg,
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Gallery Header with Glowing Crystal Crown matching Screenshot 1 & 2
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Gallery',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+              Row(
+                children: [
+                  const Text(
+                    'Gallery',
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF43F5E).withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${_hostGallery.length}',
+                      style: const TextStyle(color: Color(0xFFFDA4AF), fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
               ),
-              // Crystal glowing crown artwork
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                child: const Text('👑✨', style: TextStyle(fontSize: 22)),
-              ),
+              const Text('👑✨', style: TextStyle(fontSize: 22)),
             ],
           ),
           const SizedBox(height: 12),
+          if (_hostGallery.isEmpty)
+            const Text(
+              'No gallery items yet',
+              style: TextStyle(color: Colors.white54, fontSize: 12.5),
+            )
+          else
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _hostGallery.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (ctx, i) {
+                  final item = _hostGallery[i];
+                  final raw = item['media_url']?.toString() ?? '';
+                  final clean = raw.isNotEmpty ? CachedImageLoader.normalize(raw) : '';
+                  final isVid = item['media_type'] == 'video' || _isVideoAsset(clean);
 
-          // Avatar Frame 1
-          const Text(
-            'Avatar Frame 1',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 10),
+                  Widget thumb;
+                  if (clean.isNotEmpty && isVid) {
+                    thumb = SizedBox(
+                      width: 54,
+                      height: 54,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: buildAnimatedVideoFrameOverlay(clean, size: 54, scale: 1.06),
+                      ),
+                    );
+                  } else if (clean.isNotEmpty && isGiftPlayerFormat(clean)) {
+                    thumb = SizedBox(
+                      width: 54,
+                      height: 54,
+                      child: buildGiftPlayerAssetView(clean, width: 54, height: 54, loops: 0),
+                    );
+                  } else if (clean.isNotEmpty) {
+                    thumb = ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: CachedImageLoader(imageUrl: clean, width: 54, height: 54, fit: BoxFit.contain),
+                    );
+                  } else {
+                    thumb = const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFFD54F), size: 32);
+                  }
 
-          // Rose Ribbon Frame Preview
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: const Color(0xFFF472B6),
-                width: 3,
+                  return Container(
+                    width: 86,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFF472B6).withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        thumb,
+                        const SizedBox(height: 5),
+                        Text(
+                          item['title']?.toString() ?? 'Item',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFF472B6).withValues(alpha: 0.5),
-                  blurRadius: 10,
-                  spreadRadius: 2,
-                ),
-              ],
             ),
-            child: const Center(
-              child: Icon(
-                Icons.person_rounded,
-                color: Colors.white30,
-                size: 28,
-              ),
-            ),
-          ),
         ],
+      ),
+        ),
+        radius: 22,
       ),
     );
   }
