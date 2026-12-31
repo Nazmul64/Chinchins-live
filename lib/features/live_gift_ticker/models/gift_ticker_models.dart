@@ -6,6 +6,10 @@ class GiftTickerSettingsModel {
   final String backgroundType;
   final String backgroundValue;
   final String? bannerMediaUrl;
+  final String? pkBattleMediaUrl;
+  final String pkLeftColor;
+  final String pkRightColor;
+  final bool pkShowEmblem;
   final String borderColor;
   final double borderWidth;
   final double borderRadius;
@@ -26,6 +30,10 @@ class GiftTickerSettingsModel {
     this.backgroundType = 'video',
     this.backgroundValue = 'linear-gradient(90deg, #7c0a1e, #c21833, #5c0716)',
     this.bannerMediaUrl,
+    this.pkBattleMediaUrl,
+    this.pkLeftColor = '#E11D48',
+    this.pkRightColor = '#2563EB',
+    this.pkShowEmblem = true,
     this.borderColor = '#F5C451',
     this.borderWidth = 1.5,
     this.borderRadius = 24,
@@ -48,6 +56,10 @@ class GiftTickerSettingsModel {
       backgroundType: (json['background_type'] ?? 'video').toString(),
       backgroundValue: (json['background_value'] ?? 'linear-gradient(90deg, #7c0a1e, #c21833, #5c0716)').toString(),
       bannerMediaUrl: json['banner_media_url']?.toString(),
+      pkBattleMediaUrl: json['pk_battle_media_url']?.toString(),
+      pkLeftColor: (json['pk_left_color'] ?? '#E11D48').toString(),
+      pkRightColor: (json['pk_right_color'] ?? '#2563EB').toString(),
+      pkShowEmblem: json['pk_show_emblem'] != false && json['pk_show_emblem'] != 0,
       borderColor: (json['border_color'] ?? '#F5C451').toString(),
       borderWidth: (json['border_width'] is num) ? (json['border_width'] as num).toDouble() : 1.5,
       borderRadius: (json['border_radius'] is num) ? (json['border_radius'] as num).toDouble() : 24,

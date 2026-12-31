@@ -42,12 +42,16 @@ import '../widgets/live_room_discovery_sheets.dart';
 import '../widgets/live_follow_gift_popup.dart';
 import 'video_call_screen.dart';
 
-/// Auto-hiding Animated VS Overlay when Co-Host / PK connects (2 seconds glowing VS badge)
+/// Auto-hiding Animated VS Overlay when Co-Host / PK connects (Admin-configurable PK emblem & colors)
 class CoHostVSBanner extends StatelessWidget {
   final String hostName;
   final String guestName;
   final String? hostAvatar;
   final String? guestAvatar;
+  final String? pkMediaUrl;
+  final Color leftColor;
+  final Color rightColor;
+  final bool showEmblem;
 
   const CoHostVSBanner({
     super.key,
@@ -55,13 +59,93 @@ class CoHostVSBanner extends StatelessWidget {
     required this.guestName,
     this.hostAvatar,
     this.guestAvatar,
+    this.pkMediaUrl,
+    this.leftColor = const Color(0xFFE11D48),
+    this.rightColor = const Color(0xFF2563EB),
+    this.showEmblem = true,
   });
+
+  bool _isRasterImage(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final clean = url.split('?').first.toLowerCase();
+    return clean.endsWith('.png') ||
+        clean.endsWith('.jpg') ||
+        clean.endsWith('.jpeg') ||
+        clean.endsWith('.webp') ||
+        clean.endsWith('.gif');
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (!showEmblem) return const SizedBox.shrink();
+    if (_isRasterImage(pkMediaUrl)) {
+      return IgnorePointer(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Image.network(
+              pkMediaUrl!,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => CohostVsAnimationOverlay(
+                hostAName: hostName,
+                hostBName: guestName,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildSideUser(hostName, hostAvatar, leftColor),
+                  _buildSideUser(guestName, guestAvatar, rightColor),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return CohostVsAnimationOverlay(
       hostAName: hostName,
       hostBName: guestName,
+    );
+  }
+
+  Widget _buildSideUser(String name, String? avatar, Color ringColor) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: ringColor, width: 2),
+          ),
+          child: ClipOval(
+            child: (avatar != null && avatar.isNotEmpty)
+                ? CachedImageLoader(imageUrl: avatar, width: 46, height: 46, fit: BoxFit.cover)
+                : const CircleAvatar(
+                    backgroundColor: Colors.black54,
+                    child: Icon(Icons.person, color: Colors.white, size: 22),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.black54,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -4138,52 +4222,60 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           children: [
             const SizedBox(height: 92), // Space for Top Floating Header + Sub-Header
 
-            // 1. Full-Width Blue-to-Pink PK Progress Bar
-            SizedBox(
-              height: 22,
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: (hostRatio * 100).round(),
-                    child: Container(
-                      padding: const EdgeInsets.only(left: 10),
-                      alignment: Alignment.centerLeft,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF1E88E5), Color(0xFF00D2FF)],
+            // 1. Full-Width Dynamic Admin-Themed PK Progress Bar
+            ListenableBuilder(
+              listenable: _giftTickerController,
+              builder: (context, _) {
+                final tickerCfg = _giftTickerController.settings;
+                final leftCol = GiftTickerSettingsModel.parseHex(tickerCfg.pkLeftColor, const Color(0xFFE11D48));
+                final rightCol = GiftTickerSettingsModel.parseHex(tickerCfg.pkRightColor, const Color(0xFF2563EB));
+                return SizedBox(
+                  height: 22,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: (hostRatio * 100).round(),
+                        child: Container(
+                          padding: const EdgeInsets.only(left: 10),
+                          alignment: Alignment.centerLeft,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [leftCol, leftCol.withValues(alpha: 0.78)],
+                            ),
+                          ),
+                          child: Text(
+                            '$_hostPkScore',
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                          ),
                         ),
                       ),
-                      child: Text(
-                        '$_hostPkScore',
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: 4,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      boxShadow: [BoxShadow(color: Colors.white, blurRadius: 8, spreadRadius: 1)],
-                    ),
-                  ),
-                  Expanded(
-                    flex: ((1.0 - hostRatio) * 100).round(),
-                    child: Container(
-                      padding: const EdgeInsets.only(right: 10),
-                      alignment: Alignment.centerRight,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFFFF4081), Color(0xFFE91E63)],
+                      Container(
+                        width: 4,
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          boxShadow: [BoxShadow(color: Colors.white, blurRadius: 8, spreadRadius: 1)],
                         ),
                       ),
-                      child: Text(
-                        '$_challengerPkScore',
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                      Expanded(
+                        flex: ((1.0 - hostRatio) * 100).round(),
+                        child: Container(
+                          padding: const EdgeInsets.only(right: 10),
+                          alignment: Alignment.centerRight,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [rightCol.withValues(alpha: 0.78), rightCol],
+                            ),
+                          ),
+                          child: Text(
+                            '$_challengerPkScore',
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
 
             // 2. Split Video Area + Hanging "PK MM:SS" Timer Pill + Host Name Pills
@@ -4299,11 +4391,21 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                     ),
                   ),
 
-                  // Auto-hiding VS Banner
-                  CoHostVSBanner(
-                    hostName: widget.host.name,
-                    guestName: 'Opponent',
-                    hostAvatar: widget.host.avatarUrl,
+                  // Auto-hiding Dynamic Admin-Configured PK Battle VS Banner
+                  ListenableBuilder(
+                    listenable: _giftTickerController,
+                    builder: (context, _) {
+                      final cfg = _giftTickerController.settings;
+                      return CoHostVSBanner(
+                        hostName: widget.host.name,
+                        guestName: 'Opponent',
+                        hostAvatar: widget.host.avatarUrl,
+                        pkMediaUrl: cfg.pkBattleMediaUrl,
+                        leftColor: GiftTickerSettingsModel.parseHex(cfg.pkLeftColor, const Color(0xFFE11D48)),
+                        rightColor: GiftTickerSettingsModel.parseHex(cfg.pkRightColor, const Color(0xFF2563EB)),
+                        showEmblem: cfg.pkShowEmblem,
+                      );
+                    },
                   ),
                 ],
               ),
