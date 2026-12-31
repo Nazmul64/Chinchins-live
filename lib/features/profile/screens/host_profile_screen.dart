@@ -10,7 +10,9 @@ import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
 import '../widgets/gifts_received_card.dart';
+import 'intimate_space_screen.dart';
 import 'level_progression_screen.dart';
+import 'top_fans_screen.dart';
 import '../../call/screens/live_room_screen.dart';
 import '../../call/services/call_api_service.dart';
 import '../../call/services/streaming_service.dart';
@@ -968,9 +970,29 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                     final friendName = filled?['friend_name']?.toString() ?? '';
                                     final relType = filled?['relationship_type']?.toString() ?? 'Friend';
 
+                                    final int relId = int.tryParse('${filled?['id'] ?? 0}') ?? 0;
+
                                     return Expanded(
                                       child: GestureDetector(
-                                        onTap: isFilled ? null : () => _openRelationshipInviteSheet(index),
+                                        onTap: isFilled
+                                            ? () {
+                                                if (relId > 0) {
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) => IntimateSpaceScreen(
+                                                        relationshipId: relId,
+                                                        fallbackHostName: _currentModel.name,
+                                                        fallbackHostAvatar: _currentModel.avatarUrl,
+                                                        fallbackFriendName: friendName,
+                                                        fallbackFriendAvatar: friendAvatar,
+                                                        fallbackRelType: relType,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            : () => _openRelationshipInviteSheet(index),
                                         child: Container(
                                           margin: EdgeInsets.only(
                                             left: index == 0 ? 0 : 4,
@@ -1727,10 +1749,20 @@ class _HostProfileScreenState extends State<HostProfileScreen>
         ),
         const SizedBox(width: 10),
 
-        // Right: Top Fans Badge (with Dynamic Admin Background Image)
+        // Right: Top Fans Badge (with Dynamic Admin Background Image -> opens full TopFansScreen!)
         Expanded(
           child: GestureDetector(
-            onTap: () => _showTopFansSheet(model),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TopFansScreen(
+                    hostUserId: model.id,
+                    hostName: model.name,
+                  ),
+                ),
+              );
+            },
             child: Container(
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
@@ -1848,6 +1880,8 @@ class _HostProfileScreenState extends State<HostProfileScreen>
           final giftName = sel['gift_name']?.toString() ?? '$title Gift';
           final cost = int.tryParse('${sel['coin_cost'] ?? 5000}') ?? 5000;
           final goalId = int.tryParse('${sel['id'] ?? 0}') ?? 0;
+          final centerMediaUrl = sel['center_media_url']?.toString() ?? '';
+          final isCenterVideo = sel['center_media_type'] == 'video' || _isVideoAsset(centerMediaUrl);
 
           return Container(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
@@ -1949,8 +1983,24 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                               ],
                             ),
                             Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 18),
-                              child: Text(icon, style: const TextStyle(fontSize: 30)),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              child: (centerMediaUrl.isNotEmpty && isCenterVideo)
+                                  ? SizedBox(
+                                      width: 54,
+                                      height: 54,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(27),
+                                        child: buildAnimatedVideoFrameOverlay(CachedImageLoader.normalize(centerMediaUrl), size: 54, scale: 1.12),
+                                      ),
+                                    )
+                                  : centerMediaUrl.isNotEmpty
+                                      ? CachedImageLoader(
+                                          imageUrl: CachedImageLoader.normalize(centerMediaUrl),
+                                          width: 52,
+                                          height: 52,
+                                          fit: BoxFit.contain,
+                                        )
+                                      : Text(icon, style: const TextStyle(fontSize: 30)),
                             ),
                             Column(
                               children: [
