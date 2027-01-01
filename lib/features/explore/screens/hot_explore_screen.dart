@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../../core/services/live_sync_service.dart';
+import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/livu_empty_state_card.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../widgets/explore_header.dart';
@@ -46,6 +48,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
   String _selectedCountryCode = 'ALL';
   String _selectedCountryName = 'All';
   String _searchQuery = '';
+  List<Map<String, String>> _adminRegions = [];
   StreamSubscription? _liveEndedSub;
   StreamSubscription? _streamStatusSub;
   StreamSubscription<LiveSyncEvent>? _liveSyncSub;
@@ -70,6 +73,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     // 2. Auto-fetch feed immediately upon screen entry with resilient sub-second retry if empty
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadHomeFeed(forceNetwork: true);
+      _loadAdminRegions();
       for (final delayMs in [450, 1200, 2600]) {
         Future.delayed(Duration(milliseconds: delayMs), () {
           if (mounted && _models.isEmpty) {
@@ -84,9 +88,12 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
       if (mounted) _loadHomeFeed(forceNetwork: true);
     });
     _liveSyncSub = LiveSyncService.instance.onDomains(
-      {'hosts', 'gift_ticker', 'gifts', 'badges', 'svip'},
+      {'hosts', 'gift_ticker', 'gifts', 'badges', 'svip', 'languages', 'global'},
       () {
-        if (mounted) _loadHomeFeed(forceNetwork: true);
+        if (mounted) {
+          _loadHomeFeed(forceNetwork: true);
+          _loadAdminRegions();
+        }
       },
     );
     _streamStatusSub = SignalingService().onStreamStatusChanged.listen((data) {
@@ -176,6 +183,25 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             filtered = filtered.where((m) => m.isOnline).toList();
           }
 
+          // Filter by selected Country / Region for THIS user only (instant AJAX, zero reload!)
+          if (_selectedCountryName != 'All' && _selectedCountryName.trim().isNotEmpty) {
+            final targetCountry = _selectedCountryName.trim().toLowerCase();
+            final aliases = <String>{targetCountry};
+            if (targetCountry.contains('united states') || targetCountry == 'usa' || targetCountry == 'us') {
+              aliases.addAll(['united states', 'usa', 'us', 'america']);
+            } else if (targetCountry.contains('bangladesh') || targetCountry == 'bd' || targetCountry == 'bn') {
+              aliases.addAll(['bangladesh', 'bd', 'dhaka']);
+            } else if (targetCountry.contains('pakistan') || targetCountry == 'pk' || targetCountry == 'ur') {
+              aliases.addAll(['pakistan', 'pk']);
+            } else if (targetCountry.contains('india') || targetCountry == 'in' || targetCountry == 'hi') {
+              aliases.addAll(['india', 'in']);
+            }
+            filtered = filtered.where((m) {
+              final loc = m.location.trim().toLowerCase();
+              return aliases.any((a) => loc.contains(a));
+            }).toList();
+          }
+
           // Filter by search query if present (Name, Location, 8-digit Account ID)
           if (_searchQuery.trim().isNotEmpty) {
             final q = _searchQuery.trim().toLowerCase();
@@ -211,72 +237,198 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     }
   }
 
+  Future<void> _loadAdminRegions() async {
+    try {
+      final langs = await PlatformEngagementApiService.getAppLanguages();
+      if (!mounted || langs.isEmpty) return;
+
+      const langToCountry = <String, List<String>>{
+        'en': ['USA', 'United States 🇺🇸', 'United States'],
+        'bn': ['BD', 'Bangladesh 🇧🇩', 'Bangladesh'],
+        'hi': ['IN', 'India 🇮🇳', 'India'],
+        'ur': ['PK', 'Pakistan 🇵🇰', 'Pakistan'],
+        'ar': ['SA', 'Saudi Arabia 🇸🇦', 'Saudi Arabia'],
+        'tr': ['TR', 'Turkey 🇹🇷', 'Turkey'],
+        'es': ['ES', 'Spain 🇪🇸', 'Spain'],
+        'pt': ['BR', 'Brazil 🇧🇷', 'Brazil'],
+        'de': ['DE', 'Germany 🇩🇪', 'Germany'],
+        'id': ['ID', 'Indonesia 🇮🇩', 'Indonesia'],
+        'fr': ['FR', 'France 🇫🇷', 'France'],
+        'ru': ['RU', 'Russia 🇷🇺', 'Russia'],
+        'zh': ['CN', 'China 🇨🇳', 'China'],
+        'ja': ['JP', 'Japan 🇯🇵', 'Japan'],
+        'ko': ['KR', 'South Korea 🇰🇷', 'South Korea'],
+        'ms': ['MY', 'Malaysia 🇲🇾', 'Malaysia'],
+        'vi': ['VN', 'Vietnam 🇻🇳', 'Vietnam'],
+        'th': ['TH', 'Thailand 🇹🇭', 'Thailand'],
+        'fil': ['PH', 'Philippines 🇵🇭', 'Philippines'],
+      };
+
+      final List<Map<String, String>> built = [
+        {'code': 'ALL', 'name': 'Global (All Countries) 🌐', 'value': 'All', 'flag_url': ''},
+      ];
+      final seen = <String>{'all'};
+
+      for (final l in langs) {
+        if (l['is_active'] == false) continue;
+        final rawCode = (l['code'] ?? '').toString().trim().toLowerCase();
+        final title = (l['title'] ?? '').toString().trim();
+        final flagUrl = (l['flag_icon_url'] ?? '').toString().trim();
+        final mapped = langToCountry[rawCode];
+        final code = mapped != null ? mapped[0] : (rawCode.isNotEmpty ? rawCode.toUpperCase() : 'GLB');
+        final displayName = mapped != null ? mapped[1] : (title.isNotEmpty ? title : code);
+        final countryVal = mapped != null ? mapped[2] : (title.isNotEmpty ? title : code);
+
+        if (seen.add(countryVal.toLowerCase())) {
+          built.add({
+            'code': code,
+            'name': displayName,
+            'value': countryVal,
+            'flag_url': flagUrl,
+          });
+        }
+      }
+
+      if (mounted && built.length > 1) {
+        setState(() => _adminRegions = built);
+      }
+    } catch (_) {}
+  }
+
   void _showCountrySelector() {
+    if (_adminRegions.isEmpty) {
+      _loadAdminRegions();
+    }
+    String filterText = '';
+
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.cardDarkElevated,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
-        final countries = [
-          {'code': 'ALL', 'name': 'Global 🌐', 'value': 'All'},
-          {'code': 'BGD', 'name': 'Bangladesh 🇧🇩', 'value': 'Bangladesh'},
-          {'code': 'PAK', 'name': 'Pakistan 🇵🇰', 'value': 'Pakistan'},
-          {'code': 'IND', 'name': 'India 🇮🇳', 'value': 'India'},
-          {'code': 'USA', 'name': 'United States 🇺🇸', 'value': 'USA'},
-        ];
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+        final baseCountries = _adminRegions.isNotEmpty
+            ? _adminRegions
+            : [
+                {'code': 'ALL', 'name': 'Global (All Countries) 🌐', 'value': 'All', 'flag_url': ''},
+                {'code': 'BD', 'name': 'Bangladesh 🇧🇩', 'value': 'Bangladesh', 'flag_url': ''},
+                {'code': 'PK', 'name': 'Pakistan 🇵🇰', 'value': 'Pakistan', 'flag_url': ''},
+                {'code': 'IN', 'name': 'India 🇮🇳', 'value': 'India', 'flag_url': ''},
+                {'code': 'USA', 'name': 'United States 🇺🇸', 'value': 'United States', 'flag_url': ''},
+              ];
+
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final filtered = filterText.trim().isEmpty
+                ? baseCountries
+                : baseCountries.where((c) {
+                    final q = filterText.trim().toLowerCase();
+                    return (c['name'] ?? '').toLowerCase().contains(q) ||
+                        (c['value'] ?? '').toLowerCase().contains(q) ||
+                        (c['code'] ?? '').toLowerCase().contains(q);
+                  }).toList();
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 16,
+                bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 18,
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Select Region / Country',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(sheetCtx).size.height * 0.72,
                 ),
-              ),
-              const SizedBox(height: 12),
-              ...countries.map((c) {
-                final isSelected = _selectedCountryCode == c['code'];
-                return ListTile(
-                  title: Text(
-                    c['name']!,
-                    style: TextStyle(
-                      color: isSelected ? AppColors.neonPink : Colors.white,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                     ),
-                  ),
-                  trailing: isSelected
-                      ? const Icon(Icons.check_circle, color: AppColors.neonPink)
-                      : null,
-                  onTap: () {
-                    setState(() {
-                      _selectedCountryCode = c['code']!;
-                      _selectedCountryName = c['value']!;
-                    });
-                    Navigator.pop(context);
-                    _loadHomeFeed();
-                  },
-                );
-              }),
-            ],
-          ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Select Country / Region (Live AJAX Filter)',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: 'Search country (e.g. Bangladesh, Pakistan, India, USA)...',
+                        hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                        prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 20),
+                        filled: true,
+                        fillColor: Colors.white.withValues(alpha: 0.08),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                      onChanged: (val) => setSheetState(() => filterText = val),
+                    ),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        itemBuilder: (_, idx) {
+                          final c = filtered[idx];
+                          final isSelected = _selectedCountryName.toLowerCase() == (c['value'] ?? '').toLowerCase();
+                          final flagUrl = c['flag_url'] ?? '';
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                            leading: flagUrl.isNotEmpty
+                                ? ClipOval(
+                                    child: CachedImageLoader(
+                                      imageUrl: CachedImageLoader.normalize(flagUrl),
+                                      width: 28,
+                                      height: 28,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  )
+                                : const Icon(Icons.public_rounded, color: Color(0xFFC084FC), size: 24),
+                            title: Text(
+                              c['name'] ?? '',
+                              style: TextStyle(
+                                color: isSelected ? AppColors.neonPink : Colors.white,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                              ),
+                            ),
+                            trailing: isSelected
+                                ? const Icon(Icons.check_circle, color: AppColors.neonPink)
+                                : null,
+                            onTap: () {
+                              setState(() {
+                                _selectedCountryCode = c['code'] ?? 'ALL';
+                                _selectedCountryName = c['value'] ?? 'All';
+                              });
+                              Navigator.pop(sheetCtx);
+                              _loadHomeFeed(forceNetwork: true);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );

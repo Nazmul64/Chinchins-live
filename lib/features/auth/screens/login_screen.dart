@@ -28,6 +28,13 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
 
   @override
+  void initState() {
+    super.initState();
+    // ⚡ Pre-warm Home Feed silently while user enters credentials (0ms instant feed on login!)
+    ProfileApiService.prefetchHomeFeedNow();
+  }
+
+  @override
   void dispose() {
     _identifierController.dispose();
     _passwordController.dispose();
@@ -80,8 +87,13 @@ class _LoginScreenState extends State<LoginScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Priority #1: Pre-load Home Feed BEFORE entering MainNavigationScreen (0ms instant user grid!)
-      await ProfileApiService.prefetchHomeFeedNow();
+      // ⚡ Priority #1: If Home Feed is already pre-warmed (0ms), enter immediately with ZERO loading!
+      if (ProfileApiService.getCachedHomeFeed().isEmpty) {
+        await ProfileApiService.prefetchHomeFeedNow()
+            .timeout(const Duration(milliseconds: 700), onTimeout: () => const []);
+      } else {
+        unawaited(ProfileApiService.prefetchHomeFeedNow());
+      }
       if (!mounted) return;
 
       // ⚡ Stagger secondary background prefetches so they never queue behind Home Feed

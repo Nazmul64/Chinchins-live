@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../../wallet/services/wallet_api_service.dart';
 import '../models/daily_reward_model.dart';
 import '../services/daily_rewards_api_service.dart';
@@ -34,6 +39,7 @@ class _DailyCheckInDialogState extends State<DailyCheckInDialog>
   bool _isClaiming = false;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
+  StreamSubscription<LiveSyncEvent>? _liveSyncSub;
 
   @override
   void initState() {
@@ -51,10 +57,19 @@ class _DailyCheckInDialogState extends State<DailyCheckInDialog>
     if (_status == null) {
       _fetchStatus();
     }
+
+    // ⚡ Live AJAX Sync: immediately update when Admin edits/adds/disables any Daily Reward!
+    _liveSyncSub = LiveSyncService.instance.onDomains(
+      {'daily_rewards', 'rewards', 'global'},
+      () {
+        if (mounted) _fetchStatus();
+      },
+    );
   }
 
   @override
   void dispose() {
+    _liveSyncSub?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -569,11 +584,34 @@ class _DailyCheckInDialogState extends State<DailyCheckInDialog>
     );
   }
 
-  /// Reward Icon helper (loads SVG/network image from backend, with emoji fallback)
+  /// Reward Icon helper (supports Video MP4/WebM, Lottie JSON, SVGA, SVG, GIF, PNG/WebP from backend)
   Widget _buildRewardIcon(String iconUrl, int dayNum, bool isClaimed) {
     if (iconUrl.isNotEmpty) {
       final cleanUrl = CachedImageLoader.normalize(iconUrl);
-      if (cleanUrl.toLowerCase().endsWith('.svg') || cleanUrl.toLowerCase().contains('.svg?')) {
+      final lower = cleanUrl.toLowerCase();
+      if (lower.endsWith('.mp4') ||
+          lower.endsWith('.webm') ||
+          lower.endsWith('.mov') ||
+          lower.endsWith('.m4v') ||
+          lower.contains('.mp4?') ||
+          lower.contains('.webm?')) {
+        return SizedBox(
+          width: 40,
+          height: 40,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: buildAnimatedVideoFrameOverlay(cleanUrl, size: 40, scale: 1.08),
+          ),
+        );
+      }
+      if (isGiftPlayerFormat(cleanUrl)) {
+        return SizedBox(
+          width: 38,
+          height: 38,
+          child: buildGiftPlayerAssetView(cleanUrl, width: 38, height: 38, loops: 0),
+        );
+      }
+      if (lower.endsWith('.svg') || lower.contains('.svg?')) {
         return SvgPicture.network(
           cleanUrl,
           width: 32,

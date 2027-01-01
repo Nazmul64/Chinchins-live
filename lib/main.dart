@@ -69,14 +69,53 @@ class ChinchinsLiveApp extends StatelessWidget {
 
   const ChinchinsLiveApp({super.key});
 
+  Color? _parseHexColor(dynamic hex) {
+    if (hex == null) return null;
+    final clean = hex.toString().replaceAll('#', '').trim();
+    if (clean.length == 6) {
+      final v = int.tryParse('FF$clean', radix: 16);
+      if (v != null) return Color(v);
+    } else if (clean.length == 8) {
+      final v = int.tryParse(clean, radix: 16);
+      if (v != null) return Color(v);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      navigatorKey: navigatorKey,
-      title: 'Chinchins Live',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: const SplashScreen(),
+    return ValueListenableBuilder<Map<String, dynamic>?>(
+      valueListenable: LiveSyncService.instance.globalAppThemeNotifier,
+      builder: (context, globalTheme, _) {
+        return ValueListenableBuilder<Map<String, dynamic>?>(
+          valueListenable: LiveSyncService.instance.userActiveThemeNotifier,
+          builder: (context, userTheme, __) {
+            final activeTheme = userTheme ?? globalTheme;
+            final primary = _parseHexColor(activeTheme?['primary_color']);
+            final bg = _parseHexColor(activeTheme?['background_color']);
+
+            final base = AppTheme.darkTheme;
+            final effectiveThemeData = (primary != null || bg != null)
+                ? base.copyWith(
+                    primaryColor: primary ?? base.primaryColor,
+                    scaffoldBackgroundColor: bg ?? base.scaffoldBackgroundColor,
+                    colorScheme: base.colorScheme.copyWith(
+                      primary: primary ?? base.colorScheme.primary,
+                      surface: bg ?? base.colorScheme.surface,
+                    ),
+                  )
+                : base;
+
+            return MaterialApp(
+              navigatorKey: navigatorKey,
+              title: 'Chinchins Live',
+              debugShowCheckedModeBanner: false,
+              theme: effectiveThemeData,
+              home: const SplashScreen(),
+            );
+          },
+        );
+      },
     );
   }
 }

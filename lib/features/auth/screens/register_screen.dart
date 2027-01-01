@@ -54,6 +54,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.initState();
     _loadAppLanguages();
     _loadCurrencies();
+    // ⚡ Pre-warm Home Feed silently while user fills the registration form (0ms instant feed on submit!)
+    ProfileApiService.prefetchHomeFeedNow();
   }
 
   Future<void> _loadCurrencies() async {
@@ -254,8 +256,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Priority #1: Pre-load Home Feed BEFORE entering MainNavigationScreen (0ms instant user grid!)
-      await ProfileApiService.prefetchHomeFeedNow();
+      // ⚡ Priority #1: If Home Feed is already pre-warmed (0ms), enter immediately with ZERO loading!
+      // Otherwise wait at most 700ms so user sees Home Feed in < 1 second.
+      if (ProfileApiService.getCachedHomeFeed().isEmpty) {
+        await ProfileApiService.prefetchHomeFeedNow()
+            .timeout(const Duration(milliseconds: 700), onTimeout: () => const []);
+      } else {
+        // Silent background AJAX refresh with the newly registered user's auth token
+        unawaited(ProfileApiService.prefetchHomeFeedNow());
+      }
       if (!mounted) return;
 
       // ⚡ Stagger secondary background prefetches so they never queue behind Home Feed

@@ -76,10 +76,21 @@ class ExploreHeader extends StatelessWidget {
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.language_rounded, color: Color(0xFFE9D5FF), size: 16),
-                      SizedBox(width: 2),
-                      Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 13),
+                    children: [
+                      const Icon(Icons.language_rounded, color: Color(0xFFE9D5FF), size: 16),
+                      if (selectedCountryCode.isNotEmpty && selectedCountryCode != 'ALL') ...[
+                        const SizedBox(width: 3),
+                        Text(
+                          selectedCountryCode,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 2),
+                      const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 13),
                     ],
                   ),
                 ),

@@ -46,7 +46,14 @@ class LiveSyncService {
   Map<String, dynamic>? _lastUser;
   bool _initialized = false;
 
+  /// Live Global App Theme activated by Admin (affects entire app live via AJAX).
+  final ValueNotifier<Map<String, dynamic>?> globalAppThemeNotifier = ValueNotifier(null);
+
+  /// Live Personal Theme equipped by THIS user (affects ONLY this user's app/stream live via AJAX).
+  final ValueNotifier<Map<String, dynamic>?> userActiveThemeNotifier = ValueNotifier(null);
+
   Map<String, dynamic>? get latestUser => _lastUser;
+  Map<String, dynamic>? get effectiveTheme => userActiveThemeNotifier.value ?? globalAppThemeNotifier.value;
 
   /// Start the global real-time sync loop (staggered by 1.5s on boot so Home Feed gets 100% network priority for <300ms load).
   void start() {
@@ -114,12 +121,31 @@ class LiveSyncService {
         });
       }
 
+      // Live Global App Theme (Admin-controlled)
+      final nextGlobalTheme = body['global_app_theme'] is Map
+          ? Map<String, dynamic>.from(body['global_app_theme'] as Map)
+          : null;
+      if ('${globalAppThemeNotifier.value?['id']}_${globalAppThemeNotifier.value?['asset_url']}' !=
+          '${nextGlobalTheme?['id']}_${nextGlobalTheme?['asset_url']}') {
+        globalAppThemeNotifier.value = nextGlobalTheme;
+        if (_initialized) changed.add('themes');
+      }
+
       bool userChanged = false;
       Map<String, dynamic>? liveUser;
       if (body['user'] is Map) {
         liveUser = Map<String, dynamic>.from(body['user'] as Map);
         final liveCoins = int.tryParse('${liveUser['coins'] ?? 0}') ?? 0;
         WalletApiService.updateCachedCoins(liveCoins);
+
+        final nextUserTheme = liveUser['active_theme'] is Map
+            ? Map<String, dynamic>.from(liveUser['active_theme'] as Map)
+            : null;
+        if ('${userActiveThemeNotifier.value?['id']}_${userActiveThemeNotifier.value?['asset_url']}' !=
+            '${nextUserTheme?['id']}_${nextUserTheme?['asset_url']}') {
+          userActiveThemeNotifier.value = nextUserTheme;
+          if (_initialized) userChanged = true;
+        }
 
         if (_lastUser != null) {
           const watchKeys = [
