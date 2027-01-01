@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 
 class ActiveGiftAnimation {
   final String id;
@@ -146,6 +149,39 @@ class GiftAnimationOverlayState extends State<GiftAnimationOverlay> with TickerP
     );
   }
 
+  bool _isVideoUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return false;
+    final l = raw.split('?').first.toLowerCase();
+    return l.endsWith('.mp4') || l.endsWith('.webm') || l.endsWith('.mov') || l.endsWith('.m4v');
+  }
+
+  Widget _buildGiftVisual(String rawUrl) {
+    final clean = CachedImageLoader.normalize(rawUrl);
+    if (_isVideoUrl(clean)) {
+      return SizedBox(
+        width: 170,
+        height: 170,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: buildAnimatedVideoFrameOverlay(clean, size: 170, scale: 1.06),
+        ),
+      );
+    }
+    if (isGiftPlayerFormat(clean)) {
+      return SizedBox(
+        width: 170,
+        height: 170,
+        child: buildGiftPlayerAssetView(clean, width: 170, height: 170, loops: 0),
+      );
+    }
+    return CachedImageLoader(
+      imageUrl: clean,
+      width: 170,
+      height: 170,
+      fit: BoxFit.contain,
+    );
+  }
+
   Widget _buildGiftBanner(ActiveGiftAnimation gift) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -171,12 +207,7 @@ class GiftAnimationOverlayState extends State<GiftAnimationOverlay> with TickerP
                 ),
               ],
             ),
-            child: CachedImageLoader(
-              imageUrl: gift.giftIconUrl!,
-              width: 170,
-              height: 170,
-              fit: BoxFit.contain,
-            ),
+            child: _buildGiftVisual(gift.giftIconUrl!),
           ),
 
         // Luxury Particle Glow Container

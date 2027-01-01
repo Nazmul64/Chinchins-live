@@ -215,8 +215,9 @@ class RankLeaderboardService {
   static Future<Map<String, dynamic>> fetchSvipOverview() async {
     try {
       final headers = await _getHeaders();
+      final ts = DateTime.now().millisecondsSinceEpoch;
       final res = await http
-          .get(Uri.parse('${ApiConstants.baseUrl}/svip/overview'), headers: headers)
+          .get(Uri.parse('${ApiConstants.baseUrl}/svip/overview?_t=$ts'), headers: headers)
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
@@ -224,7 +225,7 @@ class RankLeaderboardService {
       }
       // Fallback to public /svip/levels if unauthenticated
       final pubRes = await http
-          .get(Uri.parse('${ApiConstants.baseUrl}/svip/levels'), headers: headers)
+          .get(Uri.parse('${ApiConstants.baseUrl}/svip/levels?_t=$ts'), headers: headers)
           .timeout(const Duration(seconds: 10));
       if (pubRes.statusCode == 200) {
         final decoded = jsonDecode(pubRes.body);
@@ -307,12 +308,12 @@ class RankLeaderboardService {
   static Future<Map<String, dynamic>> fetchSvipShop({String? category}) async {
     try {
       final headers = await _getHeaders();
-      final qp = <String, String>{};
+      final qp = <String, String>{'_t': '${DateTime.now().millisecondsSinceEpoch}'};
       if (category != null && category.isNotEmpty && category != 'all') {
         qp['category'] = category.toLowerCase();
       }
       final uri = Uri.parse('${ApiConstants.baseUrl}/svip/shop')
-          .replace(queryParameters: qp.isEmpty ? null : qp);
+          .replace(queryParameters: qp);
       final res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);

@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
+import '../widgets/folder_tab_card.dart';
 import '../widgets/gifts_received_card.dart';
 import 'intimate_space_screen.dart';
 import 'level_progression_screen.dart';
@@ -1177,11 +1178,12 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                           ),
                           const SizedBox(height: 14),
 
-                          // 5. Gifts Received > Card (with Dynamic Admin Background Image)
+                          // 5. Gifts Received > Card (Exact Folder-Tab Shape + Dynamic Admin Background & 3D Icon)
                           GiftsReceivedCard(
                             userId: model.id,
                             model: model,
                             bgImageUrl: _cardBgs['gifts_received_bg'],
+                            topRightIconUrl: _cardBgs['gifts_received_icon'],
                           ),
                           const SizedBox(height: 14),
 
@@ -1328,26 +1330,48 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: const LinearGradient(
-                            colors: [Color(0xFFBA68C8), Color(0xFF8E24AA)],
+                            colors: [Color(0xFFC084FC), Color(0xFF9333EA)],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF8E24AA).withValues(alpha: 0.4),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
+                              color: const Color(0xFF9333EA).withValues(alpha: 0.45),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
                             ),
                           ],
                         ),
-                        child: const Center(
-                          child: Text(
-                            'Hi',
-                            style: TextStyle(
+                        child: Center(
+                          child: Container(
+                            width: 34,
+                            height: 26,
+                            decoration: BoxDecoration(
                               color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              fontStyle: FontStyle.italic,
+                              borderRadius: const BorderRadius.only(
+                                topLeft: Radius.circular(13),
+                                topRight: Radius.circular(13),
+                                bottomRight: Radius.circular(13),
+                                bottomLeft: Radius.circular(4),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.12),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: const Center(
+                              child: Text(
+                                'Hi',
+                                style: TextStyle(
+                                  color: Color(0xFF9333EA),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1365,14 +1389,14 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                 height: 52,
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
-                                    colors: [Color(0xFF8E24AA), Color(0xFFD81B60), Color(0xFFE91E63)],
+                                    colors: [Color(0xFF8B2FC9), Color(0xFFC81E78), Color(0xFFE11D48)],
                                     begin: Alignment.centerLeft,
                                     end: Alignment.centerRight,
                                   ),
                                   borderRadius: BorderRadius.circular(26),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFFE91E63).withValues(alpha: 0.45),
+                                      color: const Color(0xFFE11D48).withValues(alpha: 0.45),
                                       blurRadius: 12,
                                       offset: const Offset(0, 4),
                                     ),
@@ -1382,29 +1406,30 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     const Icon(Icons.call_rounded, color: Colors.white, size: 22),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 10),
                                     Column(
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         const Text(
-                                          'Video Call',
+                                          'Video Call!',
                                           style: TextStyle(
                                             color: Colors.white,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 0.2,
                                           ),
                                         ),
                                         Row(
                                           children: [
-                                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFD54F), size: 12),
-                                            const SizedBox(width: 2),
+                                            const Icon(Icons.diamond_rounded, color: Color(0xFFFFB74D), size: 12),
+                                            const SizedBox(width: 3),
                                             Text(
-                                              '${model.pricePerMin > 0 ? model.pricePerMin : 2700}/min',
+                                              '${model.pricePerMin > 0 ? model.pricePerMin : 1800}/min',
                                               style: const TextStyle(
                                                 color: Colors.white,
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ],
@@ -1848,10 +1873,10 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                 ],
               ),
             ),
-              ),
-            ),
           ),
         ),
+      ),
+    ),
       ],
     );
   }
@@ -1882,6 +1907,8 @@ class _HostProfileScreenState extends State<HostProfileScreen>
           final goalId = int.tryParse('${sel['id'] ?? 0}') ?? 0;
           final centerMediaUrl = sel['center_media_url']?.toString() ?? '';
           final isCenterVideo = sel['center_media_type'] == 'video' || _isVideoAsset(centerMediaUrl);
+          final giftMediaUrl = sel['gift_media_url']?.toString() ?? '';
+          final isGiftVideo = sel['gift_media_type'] == 'video' || _isVideoAsset(giftMediaUrl);
 
           return Container(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
@@ -1962,11 +1989,12 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Column(
                               children: [
                                 CircleAvatar(
-                                  radius: 30,
+                                  radius: 32,
                                   backgroundColor: Colors.white24,
                                   backgroundImage: _myUserAvatar.isNotEmpty
                                       ? NetworkImage(CachedImageLoader.normalize(_myUserAvatar))
@@ -1976,36 +2004,56 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                       : null,
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  _myUserName,
-                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                SizedBox(
+                                  width: 82,
+                                  child: Text(
+                                    _myUserName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
                                 ),
                               ],
                             ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              child: (centerMediaUrl.isNotEmpty && isCenterVideo)
-                                  ? SizedBox(
-                                      width: 54,
-                                      height: 54,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(27),
-                                        child: buildAnimatedVideoFrameOverlay(CachedImageLoader.normalize(centerMediaUrl), size: 54, scale: 1.12),
-                                      ),
-                                    )
-                                  : centerMediaUrl.isNotEmpty
-                                      ? CachedImageLoader(
-                                          imageUrl: CachedImageLoader.normalize(centerMediaUrl),
-                                          width: 52,
-                                          height: 52,
-                                          fit: BoxFit.contain,
+                            // Center Animation Video / Image touching both avatars flush!
+                            Transform.translate(
+                              offset: const Offset(0, -10),
+                              child: SizedBox(
+                                width: 76,
+                                height: 60,
+                                child: Center(
+                                  child: (centerMediaUrl.isNotEmpty && isCenterVideo)
+                                      ? ClipRRect(
+                                          borderRadius: BorderRadius.circular(14),
+                                          child: buildAnimatedVideoFrameOverlay(
+                                            CachedImageLoader.normalize(centerMediaUrl),
+                                            size: 72,
+                                            scale: 1.12,
+                                          ),
                                         )
-                                      : Text(icon, style: const TextStyle(fontSize: 30)),
+                                      : (centerMediaUrl.isNotEmpty && isGiftPlayerFormat(CachedImageLoader.normalize(centerMediaUrl)))
+                                          ? buildGiftPlayerAssetView(
+                                              CachedImageLoader.normalize(centerMediaUrl),
+                                              width: 74,
+                                              height: 58,
+                                              loops: 0,
+                                            )
+                                          : centerMediaUrl.isNotEmpty
+                                              ? CachedImageLoader(
+                                                  imageUrl: CachedImageLoader.normalize(centerMediaUrl),
+                                                  width: 74,
+                                                  height: 58,
+                                                  fit: BoxFit.contain,
+                                                )
+                                              : Text(icon, style: const TextStyle(fontSize: 34)),
+                                ),
+                              ),
                             ),
                             Column(
                               children: [
                                 CircleAvatar(
-                                  radius: 30,
+                                  radius: 32,
                                   backgroundColor: Colors.white24,
                                   backgroundImage: _currentModel.avatarUrl.isNotEmpty
                                       ? NetworkImage(CachedImageLoader.normalize(_currentModel.avatarUrl))
@@ -2015,9 +2063,15 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                                       : null,
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  _currentModel.name,
-                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                SizedBox(
+                                  width: 82,
+                                  child: Text(
+                                    _currentModel.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
                                 ),
                               ],
                             ),
@@ -2028,19 +2082,42 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                           width: double.infinity,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.88),
+                            color: Colors.white.withValues(alpha: 0.90),
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Row(
                             children: [
                               Container(
-                                width: 46,
-                                height: 46,
+                                width: 54,
+                                height: 54,
+                                clipBehavior: Clip.antiAlias,
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFFFF3D6),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: Center(child: Text(icon, style: const TextStyle(fontSize: 24))),
+                                child: Center(
+                                  child: (giftMediaUrl.isNotEmpty && isGiftVideo)
+                                      ? buildAnimatedVideoFrameOverlay(
+                                          CachedImageLoader.normalize(giftMediaUrl),
+                                          size: 54,
+                                          scale: 1.08,
+                                        )
+                                      : (giftMediaUrl.isNotEmpty && isGiftPlayerFormat(CachedImageLoader.normalize(giftMediaUrl)))
+                                          ? buildGiftPlayerAssetView(
+                                              CachedImageLoader.normalize(giftMediaUrl),
+                                              width: 52,
+                                              height: 52,
+                                              loops: 0,
+                                            )
+                                          : giftMediaUrl.isNotEmpty
+                                              ? CachedImageLoader(
+                                                  imageUrl: CachedImageLoader.normalize(giftMediaUrl),
+                                                  width: 52,
+                                                  height: 52,
+                                                  fit: BoxFit.contain,
+                                                )
+                                              : Text(icon, style: const TextStyle(fontSize: 26)),
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -2139,65 +2216,47 @@ class _HostProfileScreenState extends State<HostProfileScreen>
   }
 
   Widget _buildGallerySection() {
-    final galleryBg = _cardBgs['gallery_bg'];
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF2E1722),
-            Color(0xFF1A1325),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFFF43F5E).withValues(alpha: 0.25),
-          width: 0.8,
-        ),
-      ),
-      child: _withCardBg(
-        galleryBg,
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return FolderTabShowcaseCard(
+      gradientColors: const [
+        Color(0xFF47255C), // Lavender-purple folder tab matching reference screenshot
+        Color(0xFF241638),
+      ],
+      innerTrayColor: const Color(0xFF181229).withValues(alpha: 0.90),
+      bgImageUrl: _cardBgs['gallery_bg'],
+      topRightIconUrl: _cardBgs['gallery_icon'],
+      fallbackTopRightIcon: const Text('👑', style: TextStyle(fontSize: 42)),
+      headerTitle: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    'Gallery',
-                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF43F5E).withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${_hostGallery.length}',
-                      style: const TextStyle(color: Color(0xFFFDA4AF), fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              const Text('👑✨', style: TextStyle(fontSize: 22)),
-            ],
+          const Text(
+            'Gallery',
+            style: TextStyle(color: Color(0xFFE9B8FF), fontSize: 15.5, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 12),
-          if (_hostGallery.isEmpty)
-            const Text(
-              'No gallery items yet',
-              style: TextStyle(color: Colors.white54, fontSize: 12.5),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE9B8FF).withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '${_hostGallery.length}',
+              style: const TextStyle(color: Color(0xFFE9B8FF), fontSize: 11, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      child: _hostGallery.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  'No gallery items yet',
+                  style: TextStyle(color: Colors.white54, fontSize: 12.5),
+                ),
+              ),
             )
-          else
-            SizedBox(
+          : SizedBox(
               height: 92,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
@@ -2260,11 +2319,6 @@ class _HostProfileScreenState extends State<HostProfileScreen>
                 },
               ),
             ),
-        ],
-      ),
-        ),
-        radius: 22,
-      ),
     );
   }
 

@@ -59,13 +59,28 @@ class _MeScreenState extends State<MeScreen> {
   String? _spendLessBannerBgUrl;
   Map<String, String?> _profileBgs = {};
   int? _liveLevelNumber;
+  int _liveSvipLevel = 0;
+  String? _liveSvipName;
+  String? _liveSvipFrameUrl;
   Timer? _liveBalanceTimer;
   StreamSubscription<LiveSyncEvent>? _liveSyncSub;
+
+  void _applyLiveUserSvip(Map<String, dynamic>? u) {
+    if (u == null) return;
+    final svipLvl = int.tryParse('${u['svip_level'] ?? 0}') ?? 0;
+    final svipName = u['svip_level_name']?.toString();
+    final svipFrame = u['svip_frame_url']?.toString();
+    _liveSvipLevel = svipLvl;
+    _liveSvipName = (svipName != null && svipName.isNotEmpty) ? svipName : (svipLvl > 0 ? 'SVIP$svipLvl' : null);
+    _liveSvipFrameUrl = (svipFrame != null && svipFrame.isNotEmpty) ? svipFrame : null;
+  }
 
   @override
   void initState() {
     super.initState();
     LocalImageCache.init();
+    _applyLiveUserSvip(LiveSyncService.instance.latestUser);
+    LiveSyncService.instance.pollNow();
     _loadUserProfile();
     _loadKycStatus();
     _loadSpendLessBannerBg();
@@ -96,6 +111,7 @@ class _MeScreenState extends State<MeScreen> {
             _beans = bn;
             if (lvlNum != null) _liveLevelNumber = lvlNum;
             if (kyc.isNotEmpty) _kycStatus = kyc;
+            _applyLiveUserSvip(u);
           });
         }
         _loadUserProfile();
@@ -661,10 +677,12 @@ class _MeScreenState extends State<MeScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Avatar with Unlocked Level / Rank / Bag Frame
+                    // Avatar with Unlocked SVIP / Level / Rank / Bag Frame
                     AvatarWithFrame(
                       avatarUrl: avatar,
-                      frameUrl: _myProfile?.avatarFrameUrl,
+                      frameUrl: (_liveSvipFrameUrl != null && _liveSvipFrameUrl!.isNotEmpty)
+                          ? _liveSvipFrameUrl
+                          : _myProfile?.avatarFrameUrl,
                       level: _myProfile?.level ?? 1,
                       badgeColor: _myProfile?.badgeColor,
                       badgeIcon: _myProfile?.badgeIcon,
@@ -748,6 +766,22 @@ class _MeScreenState extends State<MeScreen> {
                                   style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
                                 ),
                               ),
+
+                              // Active SVIP Badge Pill (auto-appears immediately after SVIP purchase via LiveSync)
+                              if (_liveSvipLevel > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [Color(0xFFFFCA28), Color(0xFFD97706)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '👑 ${_liveSvipName ?? 'SVIP$_liveSvipLevel'}',
+                                    style: const TextStyle(color: Color(0xFF1F0F00), fontSize: 10, fontWeight: FontWeight.w900),
+                                  ),
+                                ),
 
                               // Live Verified Badge (auto-appears immediately on KYC approval via LiveSync)
                               if (_kycStatus == 'verified' || _kycStatus == 'approved' || (_myProfile?.isVerified == true))

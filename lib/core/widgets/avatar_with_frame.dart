@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'animated_video_frame_mobile.dart'
+    if (dart.library.html) 'animated_video_frame_web.dart';
 import 'cached_image_loader.dart';
 
 /// Helper class for parsing Hex strings to Color
@@ -50,9 +52,16 @@ class AvatarWithFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double frameSize = size * 1.38;
     final color = HexColor.fromHex(badgeColor);
     final String cleanFrame = frameUrl != null ? CachedImageLoader.normalize(frameUrl) : '';
+    final String lowerFrame = cleanFrame.toLowerCase();
+    final bool isVideoFrame = cleanFrame.isNotEmpty &&
+        (lowerFrame.contains('.webm') ||
+            lowerFrame.contains('.mp4') ||
+            lowerFrame.contains('.mov') ||
+            lowerFrame.contains('.m4v'));
+    final double frameSize = isVideoFrame ? size * 1.58 : size * 1.38;
+    final double innerAvatarSize = isVideoFrame ? size * 0.76 : size;
 
     return GestureDetector(
       onTap: onTap,
@@ -63,28 +72,39 @@ class AvatarWithFrame extends StatelessWidget {
           alignment: Alignment.center,
           clipBehavior: Clip.none,
           children: [
-            // 1. Circular User Avatar
+            // 1. Circular User Avatar centered cleanly inside the frame's inner ring
             ClipOval(
               child: SizedBox(
-                width: size,
-                height: size,
+                width: innerAvatarSize,
+                height: innerAvatarSize,
                 child: CachedImageLoader(
                   imageUrl: avatarUrl,
-                  width: size,
-                  height: size,
+                  width: innerAvatarSize,
+                  height: innerAvatarSize,
                   fit: BoxFit.cover,
                 ),
               ),
             ),
 
-            // 2. Overlaid Animated / Static Base Frame (SVG / PNG / GIF / Animated WebP)
-            if (cleanFrame.isNotEmpty &&
-                !cleanFrame.toLowerCase().contains('.webm') &&
-                !cleanFrame.toLowerCase().contains('.mp4') &&
-                !cleanFrame.toLowerCase().contains('.mov'))
+            // 2. Animated Video Frame ON TOP (uses mix-blend-mode: screen on MP4 so black center is transparent while full ornate frame shines around avatar!)
+            if (isVideoFrame)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: cleanFrame.toLowerCase().contains('.svg')
+                  child: Center(
+                    child: buildAnimatedVideoFrameOverlay(
+                      cleanFrame,
+                      size: frameSize,
+                      scale: 1.16,
+                    ),
+                  ),
+                ),
+              ),
+
+            // 3. Transparent Static / SVG / PNG / GIF / WebP Frame ON TOP
+            if (cleanFrame.isNotEmpty && !isVideoFrame)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: lowerFrame.contains('.svg')
                       ? SvgPicture.network(
                           cleanFrame,
                           width: frameSize,

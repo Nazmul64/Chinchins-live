@@ -1,20 +1,28 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/gift_item.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/gifts_api_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/gift_player_bridge.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../screens/gifts_received_screen.dart';
+import 'folder_tab_card.dart';
 
 class GiftsReceivedCard extends StatefulWidget {
   final String userId;
   final ModelProfile? model;
   final String? bgImageUrl;
+  final String? topRightIconUrl;
 
   const GiftsReceivedCard({
     super.key,
     required this.userId,
     this.model,
     this.bgImageUrl,
+    this.topRightIconUrl,
   });
 
   @override
@@ -23,12 +31,26 @@ class GiftsReceivedCard extends StatefulWidget {
 
 class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
   UserGiftsData? _giftsData;
+  StreamSubscription<LiveSyncEvent>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _giftsData = GiftsApiService.getCachedReceivedGifts(widget.userId);
     _loadGifts();
+    _syncSub = LiveSyncService.instance.onDomains(
+      {'gifts', 'wallet'},
+      () {
+        if (mounted) _loadGifts();
+      },
+      onUserChange: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    super.dispose();
   }
 
   @override
@@ -67,165 +89,120 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
   @override
   Widget build(BuildContext context) {
     final actualGifts = _giftsData?.profilePreviewGifts ?? [];
-    final hasBg = widget.bgImageUrl != null && widget.bgImageUrl!.isNotEmpty;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF22173F), // Deep rich purple
-            Color(0xFF16112C), // Dark midnight purple
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFF9333EA).withValues(alpha: 0.25),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF6B21A8).withValues(alpha: 0.15),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: FolderTabShowcaseCard(
+        gradientColors: const [
+          Color(0xFF4B3A26), // Warm champagne gold-bronze folder tab matching screenshot
+          Color(0xFF281F1A),
         ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          if (hasBg)
-            Positioned.fill(
-              child: CachedImageLoader(
-                imageUrl: widget.bgImageUrl!,
-                width: double.infinity,
-                height: double.infinity,
-                fit: BoxFit.cover,
+        innerTrayColor: const Color(0xFF191528).withValues(alpha: 0.90),
+        bgImageUrl: widget.bgImageUrl,
+        topRightIconUrl: widget.topRightIconUrl,
+        onHeaderTap: _openFullGiftsReceivedScreen,
+        fallbackTopRightIcon: const Text('🎁', style: TextStyle(fontSize: 42)),
+        headerTitle: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Gifts Received',
+              style: TextStyle(
+                color: Color(0xFFFFD9A0),
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
               ),
             ),
-          if (hasBg)
-            Positioned.fill(
-              child: Container(color: Colors.black.withValues(alpha: 0.45)),
+            SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Color(0xFFFFD9A0),
+              size: 18,
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
-            child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Row with "Gifts Received >" & Glowing Heart in Top-Right
-          GestureDetector(
-            onTap: _openFullGiftsReceivedScreen,
-            behavior: HitTestBehavior.opaque,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    Text(
-                      'Gifts Received',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.2,
+          ],
+        ),
+        child: actualGifts.isEmpty
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.card_giftcard_rounded,
+                        color: Colors.white24,
+                        size: 34,
                       ),
-                    ),
-                    SizedBox(width: 6),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: Colors.white70,
-                      size: 18,
-                    ),
-                  ],
-                ),
-
-                // Glowing Shiny Heart
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const RadialGradient(
-                      colors: [
-                        Color(0xFFFF80AB),
-                        Color(0xFFFF4081),
-                        Color(0xFFC2185B),
-                      ],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFFF4081).withValues(alpha: 0.5),
-                        blurRadius: 12,
-                        spreadRadius: 2,
+                      const SizedBox(height: 8),
+                      Text(
+                        'No gifts received yet',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.55),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.favorite_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
+              )
+            : GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: actualGifts.length > 8 ? 8 : actualGifts.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 0.72,
+                ),
+                itemBuilder: (context, index) {
+                  final gift = actualGifts[index];
+                  return GestureDetector(
+                    onTap: _openFullGiftsReceivedScreen,
+                    child: _buildGiftSlot(gift),
+                  );
+                },
+              ),
+      ),
+    );
+  }
 
-          // Grid of actual gifts or Empty State
-          if (actualGifts.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.card_giftcard_rounded,
-                      color: Colors.white24,
-                      size: 36,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'No gifts received yet',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.5),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: actualGifts.length > 8 ? 8 : actualGifts.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 10,
-                childAspectRatio: 0.72,
-              ),
-              itemBuilder: (context, index) {
-                final gift = actualGifts[index];
-                return GestureDetector(
-                  onTap: _openFullGiftsReceivedScreen,
-                  child: _buildGiftSlot(gift),
-                );
-              },
-            ),
-        ],
-      ),
-          ),
-        ],
-      ),
+  bool _isVideoUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final l = url.split('?').first.toLowerCase();
+    return l.endsWith('.mp4') || l.endsWith('.webm') || l.endsWith('.mov') || l.endsWith('.m4v');
+  }
+
+  Widget _buildGiftMedia(GiftItem gift) {
+    final anim = gift.animationUrl ?? '';
+    final cleanAnim = anim.isNotEmpty ? CachedImageLoader.normalize(anim) : '';
+    final cleanImg = gift.imageUrl.isNotEmpty ? CachedImageLoader.normalize(gift.imageUrl) : '';
+
+    if (cleanAnim.isNotEmpty && _isVideoUrl(cleanAnim)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: buildAnimatedVideoFrameOverlay(cleanAnim, size: 46, scale: 1.08),
+      );
+    }
+    if (cleanImg.isNotEmpty && _isVideoUrl(cleanImg)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: buildAnimatedVideoFrameOverlay(cleanImg, size: 46, scale: 1.08),
+      );
+    }
+    if (cleanAnim.isNotEmpty && isGiftPlayerFormat(cleanAnim)) {
+      return buildGiftPlayerAssetView(cleanAnim, width: 46, height: 46, loops: 0);
+    }
+    if (cleanImg.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: CachedImageLoader(imageUrl: cleanImg, fit: BoxFit.contain),
+      );
+    }
+    return Center(
+      child: Text(gift.emoji, style: const TextStyle(fontSize: 26)),
     );
   }
 
@@ -242,24 +219,11 @@ class _GiftsReceivedCardState extends State<GiftsReceivedCard> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Gift Image / Art
+          // Gift Video / Animation / Art
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(top: 6, left: 6, right: 6, bottom: 2),
-              child: gift.imageUrl.isNotEmpty
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: CachedImageLoader(
-                        imageUrl: gift.imageUrl,
-                        fit: BoxFit.cover,
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        gift.emoji,
-                        style: const TextStyle(fontSize: 26),
-                      ),
-                    ),
+              child: Center(child: _buildGiftMedia(gift)),
             ),
           ),
 

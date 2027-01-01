@@ -30,8 +30,11 @@ class SvipShopItemDetailScreen extends StatefulWidget {
 
 class _SvipShopItemDetailScreenState extends State<SvipShopItemDetailScreen> {
   bool _buying = false;
+  bool _equipping = false;
   late int _userCoins;
   late bool _isOwned;
+  late bool _isEquipped;
+  int? _ownedRedemptionId;
   StreamSubscription<LiveSyncEvent>? _syncSub;
 
   @override
@@ -41,6 +44,8 @@ class _SvipShopItemDetailScreenState extends State<SvipShopItemDetailScreen> {
         ? widget.initialUserCoins
         : WalletApiService.getCachedCoins();
     _isOwned = widget.item['is_owned'] == true;
+    _isEquipped = widget.item['is_equipped'] == true;
+    _ownedRedemptionId = int.tryParse('${widget.item['owned_redemption_id'] ?? ''}');
     _refreshCoins();
     _syncSub = LiveSyncService.instance.stream.listen((event) {
       if (!mounted) return;
@@ -117,10 +122,12 @@ class _SvipShopItemDetailScreenState extends State<SvipShopItemDetailScreen> {
     final ok = res['status'] == true || res['success'] == true;
     if (ok) {
       final rem = int.tryParse('${res['remaining_coins'] ?? (_userCoins - cost)}') ?? (_userCoins - cost);
+      final newRedId = int.tryParse('${res['redemption']?['id'] ?? ''}');
       WalletApiService.updateCachedCoins(rem);
       setState(() {
         _userCoins = rem;
         _isOwned = true;
+        if (newRedId != null) _ownedRedemptionId = newRedId;
       });
       await showDialog(
         context: context,
@@ -176,6 +183,67 @@ class _SvipShopItemDetailScreenState extends State<SvipShopItemDetailScreen> {
         if (mounted) await _refreshCoins();
       }
     }
+  }
+
+  Future<void> _handleEquipOwned() async {
+    if (_equipping || _ownedRedemptionId == null) return;
+    setState(() => _equipping = true);
+    final res = await RankLeaderboardService.equipSvipGalleryItem(_ownedRedemptionId!);
+    if (!mounted) return;
+    setState(() => _equipping = false);
+    final ok = res['status'] == true || res['success'] == true;
+    if (ok) {
+      setState(() => _isEquipped = res['is_equipped'] == true);
+      LiveSyncService.instance.pollNow();
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ?? (ok ? 'Profile frame updated!' : 'Failed')),
+        backgroundColor: ok ? const Color(0xFF10B981) : Colors.redAccent,
+      ),
+    );
+  }
+
+  Future<void> _handleGiftOwned() async {
+    if (_ownedRedemptionId == null) return;
+    final ctrl = TextEditingController();
+    final recipient = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A0D3D),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFFFCA28))),
+        title: Text('🎁 Gift "${widget.item['title']}"', style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 16, fontWeight: FontWeight.w800)),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            labelText: 'Recipient Account ID',
+            labelStyle: TextStyle(color: Colors.white70),
+            hintText: 'e.g. 37631701',
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel', style: TextStyle(color: Colors.white60))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFCA28), foregroundColor: Colors.black),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Send Gift', style: TextStyle(fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
+    );
+    if (recipient == null || recipient.isEmpty || !mounted) return;
+    final res = await RankLeaderboardService.giftSvipGalleryItem(_ownedRedemptionId!, recipient);
+    if (!mounted) return;
+    final ok = res['status'] == true || res['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res['message']?.toString() ?? (ok ? 'Gifted!' : 'Failed')),
+        backgroundColor: ok ? const Color(0xFF10B981) : Colors.redAccent,
+      ),
+    );
+    if (ok && mounted) Navigator.pop(context, true);
   }
 
   Widget _buildPedestalMedia() {
@@ -462,44 +530,84 @@ class _SvipShopItemDetailScreenState extends State<SvipShopItemDetailScreen> {
                 ),
               ),
 
-              // Bottom Buy CTA Bar
+              // Bottom CTA Bar: If already owned -> Use on Profile + Gift Friend (NO duplicate Buy button!)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF59E0B)],
+                child: _isOwned
+                    ? Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: SizedBox(
+                              height: 52,
+                              child: ElevatedButton.icon(
+                                onPressed: _equipping ? null : _handleEquipOwned,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _isEquipped ? const Color(0xFF334155) : const Color(0xFF10B981),
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                                ),
+                                icon: _equipping
+                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : Icon(_isEquipped ? Icons.check_circle_rounded : Icons.person_pin_rounded, size: 20),
+                                label: Text(
+                                  _isEquipped ? '✓ ACTIVE ON PROFILE' : 'USE ON PROFILE',
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 52,
+                              child: ElevatedButton.icon(
+                                onPressed: _handleGiftOwned,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFFCA28),
+                                  foregroundColor: Colors.black,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                                ),
+                                icon: const Icon(Icons.card_giftcard_rounded, size: 18),
+                                label: const Text('GIFT', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(28),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF59E0B)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.4), blurRadius: 16),
+                            ],
+                          ),
+                          child: ElevatedButton.icon(
+                            onPressed: _buying ? null : _handleBuy,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              foregroundColor: const Color(0xFF1F0F00),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                            ),
+                            icon: _buying
+                                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                                : const Icon(Icons.shopping_bag_rounded, size: 20),
+                            label: Text(
+                              'BUY NOW  •  💎 ${_formatNumber(cost)} Coins',
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.5),
+                            ),
+                          ),
+                        ),
                       ),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.4), blurRadius: 16),
-                      ],
-                    ),
-                    child: ElevatedButton.icon(
-                      onPressed: _buying ? null : _handleBuy,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        foregroundColor: const Color(0xFF1F0F00),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-                      ),
-                      icon: _buying
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                          : const Icon(Icons.shopping_bag_rounded, size: 20),
-                      label: Text(
-                        _isOwned
-                            ? 'BUY ANOTHER  •  💎 ${_formatNumber(cost)} Coins'
-                            : 'BUY NOW  •  💎 ${_formatNumber(cost)} Coins',
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.5),
-                      ),
-                    ),
-                  ),
-                ),
               ),
             ],
           ),

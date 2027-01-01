@@ -176,7 +176,22 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
     final target = _selectedLevelData;
     if (target == null || _upgrading) return;
     final levelId = int.tryParse('${target['id']}') ?? 0;
+    final targetLvlNum = int.tryParse('${target['level_number'] ?? _selectedLevelNumber}') ?? _selectedLevelNumber;
+    final curLvlNum = int.tryParse('${_overview['current_level_number'] ?? 0}') ?? 0;
+    final isActiveNow = _overview['is_active'] == true;
+    final daysLeft = int.tryParse('${_overview['days_remaining'] ?? 0}') ?? 0;
     final levelName = target['name']?.toString() ?? 'SVIP$_selectedLevelNumber';
+
+    if (isActiveNow && targetLvlNum <= curLvlNum && daysLeft > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✓ $levelName is already active ($daysLeft days left). Select a higher SVIP level to upgrade!'),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
+      return;
+    }
+
     final reqPts = target['required_points'] ?? 0;
     final price = target['price_diamonds'] ?? 0;
     final eligibleByPts = target['eligible_by_points'] == true;
@@ -495,42 +510,57 @@ class _SvipMembershipScreenState extends State<SvipMembershipScreen> {
                       ),
               ),
 
-              // 6. Bottom Glossy Gold Upgrade CTA Button
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF59E0B)],
+              // 6. Bottom Glossy Gold Buy / Active Status CTA Button
+              Builder(
+                builder: (_) {
+                  final selLvlNum = int.tryParse('${sel?['level_number'] ?? _selectedLevelNumber}') ?? _selectedLevelNumber;
+                  final alreadyOwnedActive = isActive && selLvlNum <= curLvlNum && daysRemaining > 0;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(28),
+                          gradient: alreadyOwnedActive
+                              ? const LinearGradient(colors: [Color(0xFF10B981), Color(0xFF059669)])
+                              : const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Color(0xFFFFF59D), Color(0xFFFFCA28), Color(0xFFF59E0B)],
+                                ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: (alreadyOwnedActive ? const Color(0xFF10B981) : const Color(0xFFFFCA28)).withValues(alpha: 0.4),
+                              blurRadius: 14,
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton.icon(
+                          onPressed: (_upgrading || alreadyOwnedActive) ? null : _handleUpgrade,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            disabledBackgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            foregroundColor: alreadyOwnedActive ? Colors.white : const Color(0xFF1F0F00),
+                            disabledForegroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                          ),
+                          icon: _upgrading
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                              : Icon(alreadyOwnedActive ? Icons.verified_rounded : Icons.workspace_premium_rounded, size: 20),
+                          label: Text(
+                            alreadyOwnedActive
+                                ? '✓ ${sel?['name'] ?? 'SVIP'} ACTIVE  •  $daysRemaining Days Left'
+                                : 'BUY ${sel?['name'] ?? 'SVIP'}  •  💎 ${sel?['price_diamonds'] ?? 0} Coins',
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 0.4),
+                          ),
+                        ),
                       ),
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFFFFCA28).withValues(alpha: 0.45), blurRadius: 14),
-                      ],
                     ),
-                    child: ElevatedButton.icon(
-                      onPressed: _upgrading ? null : _handleUpgrade,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        foregroundColor: const Color(0xFF1F0F00),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-                      ),
-                      icon: _upgrading
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                          : const Text('👑', style: TextStyle(fontSize: 20)),
-                      label: Text(
-                        'BUY ${sel?['name'] ?? 'SVIP'}  •  💎 ${sel?['price_diamonds'] ?? 0} Coins',
-                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.5),
-                      ),
-                    ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
           ),

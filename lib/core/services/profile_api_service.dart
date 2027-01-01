@@ -244,6 +244,39 @@ class ProfileApiService {
     }
   }
 
+  /// Ultra-fast single-request Home Feed preloader called right upon Login/Register
+  /// so users are ALREADY in RAM before MainNavigationScreen renders (<300ms!).
+  static Future<List<ModelProfile>> prefetchHomeFeedNow() async {
+    try {
+      final token = await AuthApiService.getToken();
+      final uri = Uri.parse(ApiConstants.allUsersFeed).replace(queryParameters: {
+        'page': '1',
+        'per_page': '50',
+        '_t': '${DateTime.now().millisecondsSinceEpoch}',
+      });
+      final res = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 3));
+
+      if (res.statusCode == 200) {
+        final decoded = _safeJsonDecode(res.body);
+        if (decoded != null) {
+          final users = _parseUserList(decoded);
+          if (users.isNotEmpty) {
+            _inMemoryHomeCache = users;
+            HiveCacheService.saveHomeFeed(users.map((p) => p.toJson()).toList());
+            return users;
+          }
+        }
+      }
+    } catch (_) {}
+    return _inMemoryHomeCache;
+  }
+
   /// Fetch authenticated user profile
   static Future<ModelProfile?> getMyProfile() async {
     try {

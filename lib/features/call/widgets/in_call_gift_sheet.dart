@@ -194,11 +194,13 @@ class _InCallGiftSheetState extends State<InCallGiftSheet> {
     });
     WalletApiService.updateCachedCoins(_userCoins);
 
+    final rawAnim = _selectedGift!.animationUrl ?? '';
+    final preferredVisual = rawAnim.isNotEmpty ? rawAnim : _selectedGift!.iconUrl;
     final anim = ActiveGiftAnimation(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       giftName: _selectedGift!.name,
       giftEmoji: _selectedGift!.emoji,
-      giftIconUrl: _selectedGift!.iconUrl,
+      giftIconUrl: preferredVisual,
       senderName: 'You',
       coins: totalRequired,
       combo: _selectedQuantity,

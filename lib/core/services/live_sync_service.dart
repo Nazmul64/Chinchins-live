@@ -130,6 +130,7 @@ class LiveSyncService {
             'kyc_status',
             'is_locked',
             'svip_level',
+            'svip_frame_url',
             'gifts_received_count',
             'gifts_received_total',
           ];

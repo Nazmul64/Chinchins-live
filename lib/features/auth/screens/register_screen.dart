@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/gradient_button.dart';
 import '../../../core/services/country_service.dart';
+import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
 import '../../navigation/screens/main_navigation_screen.dart';
 import '../../me/screens/terms_of_service_screen.dart';
@@ -253,8 +254,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Pre-fetch all post-authentication essentials into RAM cache (<0.00ms home load)
-      unawaited(AuthApiService.prefetchPostAuthEssentials());
+      // ⚡ Priority #1: Pre-load Home Feed BEFORE entering MainNavigationScreen (0ms instant user grid!)
+      await ProfileApiService.prefetchHomeFeedNow();
+      if (!mounted) return;
+
+      // ⚡ Stagger secondary background prefetches so they never queue behind Home Feed
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        AuthApiService.prefetchPostAuthEssentials();
+      });
 
       Navigator.pushAndRemoveUntil(
         context,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/remote_config_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/gradient_button.dart';
@@ -79,8 +80,14 @@ class _LoginScreenState extends State<LoginScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Pre-fetch all post-authentication essentials into RAM cache (<0.00ms home load)
-      unawaited(AuthApiService.prefetchPostAuthEssentials());
+      // ⚡ Priority #1: Pre-load Home Feed BEFORE entering MainNavigationScreen (0ms instant user grid!)
+      await ProfileApiService.prefetchHomeFeedNow();
+      if (!mounted) return;
+
+      // ⚡ Stagger secondary background prefetches so they never queue behind Home Feed
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        AuthApiService.prefetchPostAuthEssentials();
+      });
 
       Navigator.pushReplacement(
         context,
