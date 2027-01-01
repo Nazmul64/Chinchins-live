@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/live_sync_service.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../call/services/beauty_filter_engine.dart';
 import '../data/beauty_api.dart';
 import '../data/beauty_models.dart';
@@ -50,6 +53,8 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
 
   BeautySettingsModel _settings = BeautySettingsModel.defaults();
   bool _saving = false;
+  List<BeautyEffectItem> _adminEffects = [];
+  StreamSubscription<LiveSyncEvent>? _syncSub;
 
   static const List<Color> _makeupSwatches = [
     Color(0xFF00BCD4),
@@ -72,6 +77,22 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
     super.initState();
     BeautyBridge.instance.initialize();
     _loadSavedSettings();
+    _loadAdminEffects();
+    _syncSub = LiveSyncService.instance.onDomains({'global'}, () {
+      if (mounted) _loadAdminEffects();
+    });
+  }
+
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadAdminEffects() async {
+    final list = await BeautyApi.fetchEffects();
+    if (!mounted) return;
+    setState(() => _adminEffects = list);
   }
 
   Future<void> _loadSavedSettings() async {
@@ -622,6 +643,13 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
       ('cool', 'Cool Breeze', const [Color(0xFF3730A3), Color(0xFF818CF8)]),
     ];
 
+    final adminFilters = _adminEffects.where((e) {
+      final c = e.category.toLowerCase();
+      return c.contains('filter') || c.contains('lut') || c.contains('look');
+    }).toList();
+
+    final totalCount = adminFilters.length + filters.length;
+
     return Column(
       children: [
         _subTabBar(['LUT Texture', 'Looks', 'Presets'], _filterSubTab, (t) => setState(() => _filterSubTab = t)),
@@ -635,9 +663,48 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
               mainAxisSpacing: 12,
               childAspectRatio: 0.9,
             ),
-            itemCount: filters.length,
+            itemCount: totalCount,
             itemBuilder: (_, idx) {
-              final f = filters[idx];
+              if (idx < adminFilters.length) {
+                final af = adminFilters[idx];
+                final selected = _settings.cameraFilter == af.slug;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _settings.cameraFilter = af.slug);
+                    BeautyBridge.instance.setFilter(af.slug, intensity: _settings.filterIntensity);
+                    _applyLivePreview();
+                    _saveToBackend();
+                  },
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1A1E26),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: selected ? const Color(0xFF22C55E) : Colors.white12,
+                              width: 2.2,
+                            ),
+                          ),
+                          child: (af.thumbnail != null && af.thumbnail!.isNotEmpty)
+                              ? CachedImageLoader(
+                                  imageUrl: CachedImageLoader.normalize(af.thumbnail!),
+                                  fit: BoxFit.cover,
+                                )
+                              : const Center(child: Icon(Icons.auto_awesome_rounded, color: Colors.white70, size: 28)),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(af.name, style: const TextStyle(color: Colors.white70, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                );
+              }
+
+              final f = filters[idx - adminFilters.length];
               final selected = _settings.cameraFilter == f.$1;
               return GestureDetector(
                 onTap: () {
@@ -745,6 +812,9 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
       ('bg.neon_studio', 'Neon', Icons.bolt_rounded, const [Color(0xFF86198F), Color(0xFFEC4899)]),
     ];
 
+    final adminBgs = _adminEffects.where((e) => e.category.toLowerCase().contains('background')).toList();
+    final totalBgCount = adminBgs.length + bgs.length;
+
     return Column(
       children: [
         _subTabBar(['Custom', 'Blur', 'Real', 'Cool', 'Fantasy'], _bgSubTab, (t) => setState(() => _bgSubTab = t)),
@@ -758,9 +828,47 @@ class _BeautyControlPanelState extends State<BeautyControlPanel> {
               mainAxisSpacing: 10,
               childAspectRatio: 0.9,
             ),
-            itemCount: bgs.length,
+            itemCount: totalBgCount,
             itemBuilder: (_, idx) {
-              final b = bgs[idx];
+              if (idx < adminBgs.length) {
+                final ab = adminBgs[idx];
+                final selected = _settings.background == ab.slug;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _settings.background = ab.slug);
+                    BeautyBridge.instance.setBackground(ab.slug);
+                    _saveToBackend();
+                  },
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1A1E26),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: selected ? const Color(0xFF22C55E) : Colors.white12,
+                              width: 2.2,
+                            ),
+                          ),
+                          child: (ab.thumbnail != null && ab.thumbnail!.isNotEmpty)
+                              ? CachedImageLoader(
+                                  imageUrl: CachedImageLoader.normalize(ab.thumbnail!),
+                                  fit: BoxFit.cover,
+                                )
+                              : const Icon(Icons.wallpaper_rounded, color: Colors.white, size: 28),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(ab.name, style: const TextStyle(color: Colors.white70, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                );
+              }
+
+              final b = bgs[idx - adminBgs.length];
               final selected = _settings.background == b.$1;
               return GestureDetector(
                 onTap: () {

@@ -53,7 +53,7 @@ class _CountryPickerBottomSheetState extends State<CountryPickerBottomSheet> {
   }
 
   Future<void> _loadRemoteCountries() async {
-    final list = await CountryService.getCountries();
+    final list = await CountryService.getCountries(forceRefresh: true);
     if (mounted) {
       setState(() {
         _countries = list;

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
+import '../../../core/services/live_sync_service.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/services/callkit_service.dart';
@@ -467,133 +469,175 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         index: _currentIndex,
         children: _screens,
       ),
-      bottomNavigationBar: Container(
-        height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: const BoxDecoration(
-          color: Color(0xFF0F0E17),
-          border: Border(
-            top: BorderSide(color: Color(0xFF26223B), width: 0.6),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            // 1. Home
-            _buildCustomNavItem(
-              index: 0,
-              icon: Icons.home_rounded,
-              unselectedIcon: Icons.home_outlined,
-              label: 'Home',
-            ),
+      bottomNavigationBar: ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: LiveSyncService.instance.appColorsNotifier,
+        builder: (context, _, _) {
+          return ValueListenableBuilder<Map<String, String?>>(
+            valueListenable: LiveSyncService.instance.appButtonsNotifier,
+            builder: (context, _, _) {
+              final navBg = LiveSyncService.instance.colorToken('nav_bar_bg_color') ?? const Color(0xFF0F0E17);
+              final navActive = LiveSyncService.instance.colorToken('nav_bar_active_color') ?? const Color(0xFFFF2A6D);
+              final navText = LiveSyncService.instance.colorToken('text_primary_color') ?? Colors.white;
+              final goLiveUrl = LiveSyncService.instance.buttonIconUrl('nav_go_live');
+              final inboxUrl = LiveSyncService.instance.buttonIconUrl('nav_inbox');
 
-            // 2. Games Center (32 Games)
-            _buildCustomNavItem(
-              index: 1,
-              icon: Icons.sports_esports_rounded,
-              unselectedIcon: Icons.sports_esports_outlined,
-              label: 'Games',
-            ),
-
-            // 3. Center Glowing Go Live Button
-            GestureDetector(
-              onTap: () {
-                _openCreateActionSheet();
-              },
-              child: Container(
-                width: 48,
-                height: 48,
+              return Container(
+                height: 64,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFF2A6D), Color(0xFFFF007F)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                  color: navBg,
+                  border: const Border(
+                    top: BorderSide(color: Color(0xFF26223B), width: 0.6),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFFF2A6D).withValues(alpha: 0.55),
-                      blurRadius: 14,
-                      spreadRadius: 1,
-                    ),
-                  ],
                 ),
-                child: const Center(
-                  child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
-                ),
-              ),
-            ),
-
-            // 4. Inbox with dynamic unread badge
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _currentIndex = 2),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Icon(
-                          _currentIndex == 2 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
-                          color: _currentIndex == 2 ? const Color(0xFFFF2A6D) : Colors.white60,
-                          size: 22,
-                        ),
-                        ValueListenableBuilder<int>(
-                          valueListenable: ChatApiService.totalUnreadBadgeNotifier,
-                          builder: (context, badgeCount, _) {
-                            if (badgeCount <= 0) return const SizedBox.shrink();
-                            return Positioned(
-                              top: -4,
-                              right: -8,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFF0055),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    badgeCount > 99 ? '99+' : '$badgeCount',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
+                    // 1. Home
+                    _buildCustomNavItem(
+                      index: 0,
+                      buttonKey: 'nav_home',
+                      icon: Icons.home_rounded,
+                      unselectedIcon: Icons.home_outlined,
+                      label: 'Home',
+                      activeColor: navActive,
+                      inactiveColor: navText,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Inbox',
-                      style: TextStyle(
-                        color: _currentIndex == 2 ? const Color(0xFFFF2A6D) : Colors.white60,
-                        fontSize: 10,
-                        fontWeight: _currentIndex == 2 ? FontWeight.bold : FontWeight.normal,
+
+                    // 2. Games Center (32 Games)
+                    _buildCustomNavItem(
+                      index: 1,
+                      buttonKey: 'nav_games',
+                      icon: Icons.sports_esports_rounded,
+                      unselectedIcon: Icons.sports_esports_outlined,
+                      label: 'Games',
+                      activeColor: navActive,
+                      inactiveColor: navText,
+                    ),
+
+                    // 3. Center Glowing Go Live Button (Clean uploaded image if set in Admin All Buttons!)
+                    GestureDetector(
+                      onTap: _openCreateActionSheet,
+                      child: goLiveUrl != null
+                          ? SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: CachedImageLoader(
+                                imageUrl: CachedImageLoader.normalize(goLiveUrl),
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.contain,
+                              ),
+                            )
+                          : Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: [navActive, LiveSyncService.instance.colorToken('button_end_color') ?? const Color(0xFFFF007F)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: navActive.withValues(alpha: 0.55),
+                                    blurRadius: 14,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              ),
+                              child: const Center(
+                                child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                              ),
+                            ),
+                    ),
+
+                    // 4. Inbox with dynamic unread badge
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _currentIndex = 2),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                if (inboxUrl != null)
+                                  CachedImageLoader(
+                                    imageUrl: CachedImageLoader.normalize(inboxUrl),
+                                    width: 24,
+                                    height: 24,
+                                    fit: BoxFit.contain,
+                                  )
+                                else
+                                  Icon(
+                                    _currentIndex == 2 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                                    color: _currentIndex == 2 ? navActive : navText,
+                                    size: 22,
+                                  ),
+                                ValueListenableBuilder<int>(
+                                  valueListenable: ChatApiService.totalUnreadBadgeNotifier,
+                                  builder: (context, badgeCount, _) {
+                                    if (badgeCount <= 0) return const SizedBox.shrink();
+                                    return Positioned(
+                                      top: -4,
+                                      right: -8,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF0055),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            badgeCount > 99 ? '99+' : '$badgeCount',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Inbox',
+                              style: TextStyle(
+                                color: navText,
+                                fontSize: 10,
+                                fontWeight: _currentIndex == 2 ? FontWeight.bold : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+
+                    // 5. Profile / Me
+                    _buildCustomNavItem(
+                      index: 3,
+                      buttonKey: 'nav_profile',
+                      icon: Icons.person_rounded,
+                      unselectedIcon: Icons.person_outline_rounded,
+                      label: 'Profile',
+                      activeColor: navActive,
+                      inactiveColor: navText,
+                    ),
                   ],
                 ),
-              ),
-            ),
-
-            // 5. Profile / Me
-            _buildCustomNavItem(
-              index: 3,
-              icon: Icons.person_rounded,
-              unselectedIcon: Icons.person_outline_rounded,
-              label: 'Profile',
-            ),
-          ],
-        ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -658,11 +702,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   Widget _buildCustomNavItem({
     required int index,
+    required String buttonKey,
     required IconData icon,
     required IconData unselectedIcon,
     required String label,
+    required Color activeColor,
+    required Color inactiveColor,
   }) {
     final isSelected = _currentIndex == index;
+    final customUrl = LiveSyncService.instance.buttonIconUrl(buttonKey);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _currentIndex = index),
@@ -671,18 +719,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              isSelected ? icon : unselectedIcon,
-              color: isSelected ? const Color(0xFFFF2A6D) : Colors.white60,
-              size: 22,
-            ),
+            if (customUrl != null)
+              CachedImageLoader(
+                imageUrl: CachedImageLoader.normalize(customUrl),
+                width: 24,
+                height: 24,
+                fit: BoxFit.contain,
+              )
+            else
+              Icon(
+                isSelected ? icon : unselectedIcon,
+                color: isSelected ? activeColor : inactiveColor,
+                size: 22,
+              ),
             const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
-                color: isSelected ? const Color(0xFFFF2A6D) : Colors.white60,
+                color: inactiveColor,
                 fontSize: 10,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
               ),
             ),
           ],

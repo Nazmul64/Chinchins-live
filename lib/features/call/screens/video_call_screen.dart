@@ -7,6 +7,8 @@ import 'package:livekit_client/livekit_client.dart' hide VideoDimensions;
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../main.dart';
 import '../../../core/models/model_profile.dart';
+import '../../../core/services/hive_cache_service.dart';
+import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
@@ -149,6 +151,75 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
   int? _callId;
   String? _channelName;
+  Timer? _ajaxSyncTimer;
+  int _lastAjaxGiftId = 0;
+  bool _ajaxSyncPrimed = false;
+  final Set<int> _playedAjaxGiftIds = {};
+
+  void _startCallAjaxSync() {
+    _ajaxSyncTimer?.cancel();
+    _ajaxSyncTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) async {
+      if (!mounted || _isEndingCall) return;
+      final data = await RealtimeAjaxService.pollCallSync(
+        callId: (_callId ?? widget.callId)?.toString(),
+        channelName: _channelName ?? widget.channelName,
+        peerId: widget.model.id,
+        afterGiftId: _lastAjaxGiftId,
+      );
+      if (!mounted || data == null || _isEndingCall) return;
+
+      final latestId = int.tryParse('${data['latest_gift_id'] ?? 0}') ?? _lastAjaxGiftId;
+      final gifts = (data['gifts'] is List) ? (data['gifts'] as List) : const [];
+
+      if (!_ajaxSyncPrimed) {
+        _ajaxSyncPrimed = true;
+        _lastAjaxGiftId = latestId;
+        for (final g in gifts) {
+          if (g is Map) {
+            final gid = int.tryParse('${g['id'] ?? 0}') ?? 0;
+            if (gid > 0) _playedAjaxGiftIds.add(gid);
+          }
+        }
+      } else if (gifts.isNotEmpty) {
+        _lastAjaxGiftId = latestId;
+        final saved = HiveCacheService.getCachedUserProfile();
+        final myId = int.tryParse('${saved?['id'] ?? saved?['user_id'] ?? 0}') ?? 0;
+
+        for (final raw in gifts) {
+          if (raw is! Map) continue;
+          final gid = int.tryParse('${raw['id'] ?? 0}') ?? 0;
+          if (gid <= 0 || !_playedAjaxGiftIds.add(gid)) continue;
+          final senderId = int.tryParse('${raw['sender_id'] ?? 0}') ?? 0;
+          // Avoid double-playing our own just-sent gift (already played locally on tap)
+          if (myId > 0 && senderId == myId) continue;
+
+          final gName = raw['gift_name']?.toString() ?? 'Gift';
+          final animUrl = (raw['animation_url']?.toString().isNotEmpty == true)
+              ? raw['animation_url'].toString()
+              : (raw['icon_url']?.toString() ?? '');
+          final senderName = raw['sender_name']?.toString() ?? widget.model.name;
+          final coins = int.tryParse('${raw['total_coins'] ?? 100}') ?? 100;
+
+          _giftAnimKey.currentState?.playGiftAnimationDynamic(
+            giftName: gName,
+            animationUrl: animUrl,
+            senderName: senderName,
+            coins: coins,
+          );
+          _chatKey.currentState?.addIncomingMessage({
+            'id': 'ajax_gift_$gid',
+            'sender_name': senderName,
+            'message': '🎁 sent $gName ($coins Coins)!',
+            'type': 'gift',
+          });
+        }
+      }
+
+      if (data['is_ended'] == true && !_isEndingCall) {
+        _endCall();
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -159,6 +230,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     } catch (_) {}
     _callId = widget.callId;
     _channelName = widget.channelName;
+    _startCallAjaxSync();
     if (widget.isIncoming) {
       _isFreeTrialActive = false;
       _freeTrialRemaining = 0;
@@ -775,6 +847,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     _isEndingCall = true;
     _hasInitiatedCall = true;
     StreamingService.isCallActive = false;
+    _ajaxSyncTimer?.cancel();
     _timer?.cancel();
     _timer = null;
     _pollingTimer?.cancel();

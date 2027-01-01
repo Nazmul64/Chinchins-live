@@ -30,9 +30,11 @@ void main() async {
   await LocalVault.init();
   await CustomerProfileIconService.init();
 
-  // ⚡ Fast In-Memory Static Data Pre-fetching (Non-blocking)
-  AppCacheService.prefetchAllStaticData();
-  CustomerProfileIconService.syncIconsBackground();
+  // ⚡ Fast In-Memory Static Data Pre-fetching (Staggered so Home Feed gets 100% network priority on boot)
+  Future.delayed(const Duration(milliseconds: 1800), () {
+    AppCacheService.prefetchAllStaticData();
+    CustomerProfileIconService.syncIconsBackground();
+  });
   LiveSyncService.instance.start();
 
   // Allow screenshots and screen recording
@@ -85,33 +87,63 @@ class ChinchinsLiveApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Map<String, dynamic>?>(
-      valueListenable: LiveSyncService.instance.globalAppThemeNotifier,
-      builder: (context, globalTheme, _) {
+      valueListenable: LiveSyncService.instance.appColorsNotifier,
+      builder: (context, appColors, _) {
         return ValueListenableBuilder<Map<String, dynamic>?>(
-          valueListenable: LiveSyncService.instance.userActiveThemeNotifier,
-          builder: (context, userTheme, __) {
-            final activeTheme = userTheme ?? globalTheme;
-            final primary = _parseHexColor(activeTheme?['primary_color']);
-            final bg = _parseHexColor(activeTheme?['background_color']);
+          valueListenable: LiveSyncService.instance.globalAppThemeNotifier,
+          builder: (context, globalTheme, _) {
+            return ValueListenableBuilder<Map<String, dynamic>?>(
+              valueListenable: LiveSyncService.instance.userActiveThemeNotifier,
+              builder: (context, userTheme, _) {
+                final activeTheme = userTheme ?? globalTheme;
+                final bool useCustomPalette = appColors != null && appColors['is_custom_active'] == true;
 
-            final base = AppTheme.darkTheme;
-            final effectiveThemeData = (primary != null || bg != null)
-                ? base.copyWith(
-                    primaryColor: primary ?? base.primaryColor,
-                    scaffoldBackgroundColor: bg ?? base.scaffoldBackgroundColor,
-                    colorScheme: base.colorScheme.copyWith(
-                      primary: primary ?? base.colorScheme.primary,
-                      surface: bg ?? base.colorScheme.surface,
-                    ),
-                  )
-                : base;
+                final primary = _parseHexColor(activeTheme?['primary_color']) ??
+                    (useCustomPalette ? _parseHexColor(appColors['primary_color']) : null);
+                final secondary = useCustomPalette ? _parseHexColor(appColors['secondary_color']) : null;
+                final bg = _parseHexColor(activeTheme?['background_color']) ??
+                    (useCustomPalette ? _parseHexColor(appColors['background_color']) : null);
+                final surface = useCustomPalette ? _parseHexColor(appColors['surface_color']) : null;
+                final btnStart = useCustomPalette ? _parseHexColor(appColors['button_start_color']) : null;
+                final btnText = useCustomPalette ? _parseHexColor(appColors['button_text_color']) : null;
+                final navBg = useCustomPalette ? _parseHexColor(appColors['nav_bar_bg_color']) : null;
+                final navActive = useCustomPalette ? _parseHexColor(appColors['nav_bar_active_color']) : null;
 
-            return MaterialApp(
-              navigatorKey: navigatorKey,
-              title: 'Chinchins Live',
-              debugShowCheckedModeBanner: false,
-              theme: effectiveThemeData,
-              home: const SplashScreen(),
+                final base = AppTheme.darkTheme;
+                final hasAnyOverride = primary != null || secondary != null || bg != null || surface != null || btnStart != null || navBg != null;
+                final effectiveThemeData = hasAnyOverride
+                    ? base.copyWith(
+                        primaryColor: primary ?? base.primaryColor,
+                        scaffoldBackgroundColor: bg ?? base.scaffoldBackgroundColor,
+                        cardColor: surface ?? base.cardColor,
+                        colorScheme: base.colorScheme.copyWith(
+                          primary: primary ?? base.colorScheme.primary,
+                          secondary: secondary ?? base.colorScheme.secondary,
+                          surface: surface ?? bg ?? base.colorScheme.surface,
+                        ),
+                        elevatedButtonTheme: btnStart != null
+                            ? ElevatedButtonThemeData(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: btnStart,
+                                  foregroundColor: btnText ?? Colors.white,
+                                ),
+                              )
+                            : base.elevatedButtonTheme,
+                        bottomNavigationBarTheme: base.bottomNavigationBarTheme.copyWith(
+                          backgroundColor: navBg ?? base.bottomNavigationBarTheme.backgroundColor,
+                          selectedItemColor: navActive ?? primary ?? base.bottomNavigationBarTheme.selectedItemColor,
+                        ),
+                      )
+                    : base;
+
+                return MaterialApp(
+                  navigatorKey: navigatorKey,
+                  title: 'Chinchins Live',
+                  debugShowCheckedModeBanner: false,
+                  theme: effectiveThemeData,
+                  home: const SplashScreen(),
+                );
+              },
             );
           },
         );

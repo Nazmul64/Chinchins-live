@@ -57,27 +57,36 @@ class CountryService {
     dialCode: '+880',
   );
 
-  /// Get countries list with Bangladesh ALWAYS first
+  static void invalidateCache() {
+    _cachedCountries = null;
+  }
+
+  /// Get Admin-active countries list (live AJAX, zero stale cache)
   static Future<List<Country>> getCountries({bool forceRefresh = false}) async {
     if (!forceRefresh && _cachedCountries != null && _cachedCountries!.isNotEmpty) {
       return _cachedCountries!;
     }
 
     try {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final sep = ApiConstants.countries.contains('?') ? '&' : '?';
       final res = await http
-          .get(Uri.parse(ApiConstants.countries))
+          .get(
+            Uri.parse('${ApiConstants.countries}${sep}_t=$ts'),
+            headers: const {'Accept': 'application/json', 'Cache-Control': 'no-cache'},
+          )
           .timeout(const Duration(seconds: 4));
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final list = (data['data']?['countries'] ?? data['countries']) as List?;
-        if (list != null && list.isNotEmpty) {
+        if (list != null) {
           final parsed = list
               .whereType<Map<String, dynamic>>()
               .map((c) => Country.fromJson(c))
               .toList();
 
-          _cachedCountries = _ensureBangladeshFirst(parsed);
+          _cachedCountries = parsed;
           return _cachedCountries!;
         }
       }
@@ -85,7 +94,7 @@ class CountryService {
       debugPrint('[CountryService] Remote fetch error, using worldwide fallback: $e');
     }
 
-    // Worldwide fallback with 90+ countries, Bangladesh ALWAYS first
+    // Worldwide fallback if offline
     _cachedCountries = _ensureBangladeshFirst(_getWorldwideCountries());
     return _cachedCountries!;
   }

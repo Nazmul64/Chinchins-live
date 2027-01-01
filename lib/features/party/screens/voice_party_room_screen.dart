@@ -9,6 +9,7 @@ import '../../../core/models/live_gift_event.dart';
 import '../../../core/services/party_room_api_service.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/live_gift_reverb_service.dart';
+import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/widgets/live_gift_animation_overlay.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -80,6 +81,99 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
 
   Timer? _pollingTimer;
   Timer? _billingTimer;
+  int _lastPartyAjaxGiftId = 0;
+  bool _partyAjaxPrimed = false;
+  final Set<int> _playedPartyAjaxGiftIds = {};
+
+  Future<void> _pollPartyAjax() async {
+    if (!mounted) return;
+    final data = await RealtimeAjaxService.pollPartySync(
+      roomId: widget.room.id,
+      hostId: widget.room.hostId,
+      afterGiftId: _lastPartyAjaxGiftId,
+    );
+    if (!mounted || data == null) return;
+
+    final latestId = int.tryParse('${data['latest_gift_id'] ?? 0}') ?? _lastPartyAjaxGiftId;
+    final gifts = (data['gifts'] is List) ? (data['gifts'] as List) : const [];
+
+    if (!_partyAjaxPrimed) {
+      _partyAjaxPrimed = true;
+      _lastPartyAjaxGiftId = latestId;
+      for (final g in gifts) {
+        if (g is Map) {
+          final gid = int.tryParse('${g['id'] ?? 0}') ?? 0;
+          if (gid > 0) _playedPartyAjaxGiftIds.add(gid);
+        }
+      }
+    } else if (gifts.isNotEmpty) {
+      _lastPartyAjaxGiftId = latestId;
+      for (final raw in gifts) {
+        if (raw is! Map) continue;
+        final gid = int.tryParse('${raw['id'] ?? 0}') ?? 0;
+        if (gid <= 0 || !_playedPartyAjaxGiftIds.add(gid)) continue;
+
+        final senderIdStr = raw['sender_id']?.toString() ?? '';
+        if (_myUserId != null && _myUserId!.isNotEmpty && senderIdStr == _myUserId) continue;
+
+        final gName = raw['gift_name']?.toString() ?? 'Gift';
+        final animUrl = (raw['animation_url']?.toString().isNotEmpty == true)
+            ? raw['animation_url'].toString()
+            : (raw['icon_url']?.toString() ?? '');
+        final iconUrl = raw['icon_url']?.toString() ?? animUrl;
+        final senderName = raw['sender_name']?.toString() ?? 'User';
+        final senderAvatar = raw['sender_avatar']?.toString() ?? '';
+        final qty = int.tryParse('${raw['quantity'] ?? 1}') ?? 1;
+        final coins = int.tryParse('${raw['total_coins'] ?? 10}') ?? 10;
+
+        final lowerAnim = animUrl.toLowerCase();
+        final fmt = (lowerAnim.endsWith('.mp4') || lowerAnim.endsWith('.webm'))
+            ? 'video'
+            : (lowerAnim.endsWith('.svga')
+                ? 'svga'
+                : (lowerAnim.endsWith('.json') ? 'lottie' : 'image'));
+
+        final event = LiveGiftEvent(
+          streamId: widget.room.id,
+          senderId: int.tryParse(senderIdStr) ?? 0,
+          senderName: senderName,
+          senderAvatar: senderAvatar,
+          giftId: int.tryParse('${raw['gift_id'] ?? 0}') ?? 0,
+          giftName: gName,
+          iconUrl: iconUrl,
+          fileUrl: animUrl,
+          format: fmt,
+          coinsSpent: coins,
+          comboCount: qty,
+        );
+        (_giftOverlayKey.currentState as dynamic)?.playGift(event);
+        _triggerGiftComboBanner(
+          senderName: senderName,
+          senderAvatar: senderAvatar,
+          giftName: gName,
+          giftImage: iconUrl,
+          count: qty,
+        );
+        setState(() => _topGifterName = senderName);
+        _addMessageSafely(PartyRoomMessage(
+          id: DateTime.now().millisecondsSinceEpoch,
+          roomId: widget.room.id,
+          type: 'gift',
+          message: '$senderName sent $gName ×$qty',
+          senderName: senderName,
+          senderAvatar: senderAvatar,
+          createdAt: DateTime.now(),
+        ));
+      }
+    }
+
+    if (!_isHost && data['is_ended'] == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Voice chat room has ended.'), duration: Duration(seconds: 2)),
+      );
+      Navigator.of(context).maybePop();
+    }
+  }
 
   @override
   void initState() {
@@ -157,9 +251,11 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
       },
     );
 
-    // 2. Poll room updates every 5 seconds as fallback
-    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    // 2. Real-time AJAX poll every 2 seconds (gifts, seats, room status, requests)
+    _pollPartyAjax();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _refreshRoomState();
+      _pollPartyAjax();
       if (_isHost) _checkPendingRequests();
     });
 

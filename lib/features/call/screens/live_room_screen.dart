@@ -13,6 +13,7 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/feature_permission_service.dart';
+import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -403,6 +404,84 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   StreamSubscription? _viewerSub;
   Timer? _streamHealthTimer;
   bool _isExitingEndedStream = false;
+  Timer? _liveAjaxSyncTimer;
+  int _lastLiveAjaxGiftId = 0;
+  bool _liveAjaxPrimed = false;
+  final Set<int> _playedLiveAjaxGiftIds = {};
+
+  void _startLiveRoomAjaxSync() {
+    _liveAjaxSyncTimer?.cancel();
+    _liveAjaxSyncTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (!mounted || _isExitingEndedStream) return;
+      final data = await RealtimeAjaxService.pollLiveSync(
+        liveId: _activeLiveId?.toString(),
+        channelName: _activeChannelName,
+        hostId: widget.host.id,
+        afterGiftId: _lastLiveAjaxGiftId,
+      );
+      if (!mounted || data == null || _isExitingEndedStream) return;
+
+      final vCount = int.tryParse('${data['viewer_count'] ?? ''}');
+      if (vCount != null && vCount > 0 && vCount != _viewerCount) {
+        setState(() => _viewerCount = vCount);
+      }
+
+      final latestId = int.tryParse('${data['latest_gift_id'] ?? 0}') ?? _lastLiveAjaxGiftId;
+      final gifts = (data['gifts'] is List) ? (data['gifts'] as List) : const [];
+
+      if (!_liveAjaxPrimed) {
+        _liveAjaxPrimed = true;
+        _lastLiveAjaxGiftId = latestId;
+        for (final g in gifts) {
+          if (g is Map) {
+            final gid = int.tryParse('${g['id'] ?? 0}') ?? 0;
+            if (gid > 0) _playedLiveAjaxGiftIds.add(gid);
+          }
+        }
+      } else if (gifts.isNotEmpty) {
+        _lastLiveAjaxGiftId = latestId;
+        final saved = HiveCacheService.getCachedUserProfile();
+        final myId = int.tryParse('${saved?['id'] ?? saved?['user_id'] ?? 0}') ?? 0;
+
+        for (final raw in gifts) {
+          if (raw is! Map) continue;
+          final gid = int.tryParse('${raw['id'] ?? 0}') ?? 0;
+          if (gid <= 0 || !_playedLiveAjaxGiftIds.add(gid)) continue;
+
+          final coins = int.tryParse('${raw['total_coins'] ?? 0}') ?? 0;
+          if (coins > 0 && mounted) {
+            setState(() => _diamondsEarned += coins);
+          }
+
+          final senderId = int.tryParse('${raw['sender_id'] ?? 0}') ?? 0;
+          if (myId > 0 && senderId == myId) continue;
+
+          final gName = raw['gift_name']?.toString() ?? 'Gift';
+          final animUrl = (raw['animation_url']?.toString().isNotEmpty == true)
+              ? raw['animation_url'].toString()
+              : (raw['icon_url']?.toString() ?? '');
+          final senderName = raw['sender_name']?.toString() ?? 'Viewer';
+
+          _giftAnimKey.currentState?.playGiftAnimationDynamic(
+            giftName: gName,
+            animationUrl: animUrl,
+            senderName: senderName,
+            coins: coins > 0 ? coins : 10,
+          );
+        }
+      }
+
+      if (!widget.isHost && data['is_ended'] == true && !_isExitingEndedStream) {
+        _isExitingEndedStream = true;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Live broadcast has ended.'), duration: Duration(seconds: 2)),
+          );
+          Navigator.of(context).maybePop();
+        }
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -428,6 +507,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     }
     _startPkBattleTimer();
     _startLiveSessionTimer();
+    _startLiveRoomAjaxSync();
     _fetchRealTopViewers();
 
     if (_activeSession != null &&
@@ -496,6 +576,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   @override
   void dispose() {
+    _liveAjaxSyncTimer?.cancel();
     try {
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).hideCurrentSnackBar();

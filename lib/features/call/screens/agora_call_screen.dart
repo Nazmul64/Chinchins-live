@@ -10,6 +10,7 @@ import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/services/feature_permission_service.dart';
 import '../../../core/utils/app_logger.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -1328,6 +1329,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildFloatingActionButton(
+                            buttonKey: 'call_beauty',
                             icon: Icons.auto_fix_high_rounded,
                             label: 'Beauty',
                             color: AppColors.neonPink,
@@ -1350,6 +1352,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
                   // 💬 In-Call Live Chat Drawer Toggle (Text & Image Sharing)
                   _buildFloatingActionButton(
+                    buttonKey: 'call_chat',
                     icon: Icons.chat_bubble_rounded,
                     label: 'Chat',
                     color: const Color(0xFF00E5FF),
@@ -1361,6 +1364,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
                   // 🎁 Virtual Luxury Gifts Button
                   _buildFloatingActionButton(
+                    buttonKey: 'call_gift',
                     icon: Icons.card_giftcard_rounded,
                     label: 'Gift',
                     color: const Color(0xFFFFD54F),
@@ -1475,6 +1479,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                       children: [
                         // Mute / Unmute Mic Toggle
                         _buildCircleButton(
+                          buttonKey: 'call_mic',
                           icon: _isAudioMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                           color: _isAudioMuted ? Colors.redAccent : Colors.white24,
                           onTap: () async {
@@ -1498,6 +1503,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                         // Camera Toggle
                         if (widget.isVideo)
                           _buildCircleButton(
+                            buttonKey: 'call_camera',
                             icon: _isVideoOff ? Icons.videocam_off_rounded : Icons.videocam_rounded,
                             color: _isVideoOff ? Colors.redAccent : Colors.white24,
                             onTap: () {
@@ -1507,29 +1513,47 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                           ),
 
                         // End Call Hangup
-                        GestureDetector(
-                          onTap: _handleUserHangup,
-                          child: Container(
-                            width: 60,
-                            height: 60,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFFF2E63),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Color(0xFFFF2E63),
-                                  blurRadius: 16,
-                                  offset: Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 28),
-                          ),
+                        ValueListenableBuilder<Map<String, String?>>(
+                          valueListenable: LiveSyncService.instance.appButtonsNotifier,
+                          builder: (context, _, _) {
+                            final endUrl = LiveSyncService.instance.buttonIconUrl('call_end');
+                            return GestureDetector(
+                              onTap: _handleUserHangup,
+                              child: endUrl != null
+                                  ? SizedBox(
+                                      width: 60,
+                                      height: 60,
+                                      child: CachedImageLoader(
+                                        imageUrl: CachedImageLoader.normalize(endUrl),
+                                        width: 60,
+                                        height: 60,
+                                        fit: BoxFit.contain,
+                                      ),
+                                    )
+                                  : Container(
+                                      width: 60,
+                                      height: 60,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFFFF2E63),
+                                        shape: BoxShape.circle,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Color(0xFFFF2E63),
+                                            blurRadius: 16,
+                                            offset: Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 28),
+                                    ),
+                            );
+                          },
                         ),
 
-                        // Switch Camera
+                        // Switch Camera / Bag
                         if (widget.isVideo)
                           _buildCircleButton(
+                            buttonKey: 'call_bag',
                             icon: Icons.switch_camera_rounded,
                             color: Colors.white24,
                             onTap: () async {
@@ -1539,8 +1563,9 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                             },
                           ),
 
-                        // Recharge Sheet Button
+                        // Recharge Sheet / Gift Button
                         _buildCircleButton(
+                          buttonKey: 'call_gift',
                           icon: Icons.card_giftcard_rounded,
                           color: AppColors.neonPink.withValues(alpha: 0.35),
                           onTap: _showInCallRechargeSheet,
@@ -1548,6 +1573,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
                         // Safety Report Button (In-App Child Safety Compliance)
                         _buildCircleButton(
+                          buttonKey: 'call_report',
                           icon: Icons.flag_outlined,
                           color: const Color(0xFFFF5252).withValues(alpha: 0.45),
                           onTap: () {
@@ -1580,65 +1606,102 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
   }
 
   Widget _buildCircleButton({
+    String? buttonKey,
     required IconData icon,
     required Color color,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 46,
-        height: 46,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white30),
-        ),
-        child: Icon(icon, color: Colors.white, size: 22),
-      ),
+    return ValueListenableBuilder<Map<String, String?>>(
+      valueListenable: LiveSyncService.instance.appButtonsNotifier,
+      builder: (context, _, _) {
+        final customUrl = buttonKey != null ? LiveSyncService.instance.buttonIconUrl(buttonKey) : null;
+        return GestureDetector(
+          onTap: onTap,
+          child: customUrl != null
+              ? SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: CachedImageLoader(
+                    imageUrl: CachedImageLoader.normalize(customUrl),
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.contain,
+                  ),
+                )
+              : Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white30),
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 22),
+                ),
+        );
+      },
     );
   }
 
   Widget _buildFloatingActionButton({
+    String? buttonKey,
     required IconData icon,
     required String label,
     required Color color,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.65),
-              shape: BoxShape.circle,
-              border: Border.all(color: color.withValues(alpha: 0.8), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: color.withValues(alpha: 0.35),
-                  blurRadius: 10,
-                  spreadRadius: 1,
+    return ValueListenableBuilder<Map<String, String?>>(
+      valueListenable: LiveSyncService.instance.appButtonsNotifier,
+      builder: (context, _, _) {
+        final customUrl = buttonKey != null ? LiveSyncService.instance.buttonIconUrl(buttonKey) : null;
+        return GestureDetector(
+          onTap: onTap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (customUrl != null)
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CachedImageLoader(
+                    imageUrl: CachedImageLoader.normalize(customUrl),
+                    width: 44,
+                    height: 44,
+                    fit: BoxFit.contain,
+                  ),
+                )
+              else
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color.withValues(alpha: 0.8), width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.35),
+                        blurRadius: 10,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 20),
                 ),
-              ],
-            ),
-            child: Icon(icon, color: Colors.white, size: 20),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  shadows: [Shadow(color: Colors.black, blurRadius: 4)],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 

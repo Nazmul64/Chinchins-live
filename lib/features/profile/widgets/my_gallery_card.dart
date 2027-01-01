@@ -7,6 +7,7 @@ import '../../../core/widgets/animated_video_frame_mobile.dart'
     if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../../rank/screens/svip_points_shop_screen.dart';
 import '../../rank/services/rank_leaderboard_service.dart';
+import 'folder_tab_card.dart';
 
 /// User Profile "Gallery" Card (placed directly below Gifts Received on MeScreen).
 /// Displays all purchased / gifted SVIP & Shop items with Use on Profile (Equip) & Gift to Friend actions,
@@ -22,19 +23,36 @@ class MyGalleryCard extends StatefulWidget {
 class _MyGalleryCardState extends State<MyGalleryCard> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  String? _galleryBgUrl;
+  String? _galleryIconUrl;
   StreamSubscription<LiveSyncEvent>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _loadGallery();
+    _loadCardAssets();
     _syncSub = LiveSyncService.instance.onDomains(
-      {'svip', 'gifts', 'vip_cards', 'bag_items'},
+      {'svip', 'gifts', 'vip_cards', 'bag_items', 'profile_ui', 'hosts', 'global'},
       () {
-        if (mounted) _loadGallery();
+        if (mounted) {
+          _loadGallery();
+          _loadCardAssets();
+        }
       },
       onUserChange: true,
     );
+  }
+
+  Future<void> _loadCardAssets() async {
+    try {
+      final bgs = await RankLeaderboardService.fetchHostProfileBackgrounds();
+      if (!mounted) return;
+      setState(() {
+        _galleryBgUrl = bgs['gallery_bg'];
+        _galleryIconUrl = bgs['gallery_icon'];
+      });
+    } catch (_) {}
   }
 
   @override
@@ -258,180 +276,163 @@ class _MyGalleryCardState extends State<MyGalleryCard> {
 
   @override
   Widget build(BuildContext context) {
-    final bgUrl = widget.bgImageUrl;
-    final content = Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final effectiveBgUrl = (_galleryBgUrl != null && _galleryBgUrl!.isNotEmpty)
+        ? _galleryBgUrl
+        : widget.bgImageUrl;
+
+    return FolderTabShowcaseCard(
+      gradientColors: const [Color(0xFF45276B), Color(0xFF2B1847)],
+      innerTrayColor: const Color(0xFF1A1426).withValues(alpha: 0.90),
+      bgImageUrl: effectiveBgUrl,
+      topRightIconUrl: _galleryIconUrl,
+      fallbackTopRightIcon: const Text('👑', style: TextStyle(fontSize: 42)),
+      headerTitle: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              const Text(
-                'Gallery',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFCA28).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${_items.length}',
-                  style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 11, fontWeight: FontWeight.w800),
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SvipPointsShopScreen()),
-                  );
-                  if (mounted) _loadGallery();
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Color(0xFFFFCA28), Color(0xFFF59E0B)]),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.collections_rounded, color: Colors.black, size: 13),
-                      SizedBox(width: 4),
-                      Text(
-                        'Shop',
-                        style: TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w900),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+          const Text(
+            'Gallery',
+            style: TextStyle(
+              color: Color(0xFFE9D5FF),
+              fontSize: 15,
+              fontWeight: FontWeight.w900,
+            ),
           ),
-          const SizedBox(height: 12),
-          if (_loading)
-            const SizedBox(
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFCA28).withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '${_items.length}',
+              style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SvipPointsShopScreen()),
+              );
+              if (mounted) _loadGallery();
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [Color(0xFFFFCA28), Color(0xFFF59E0B)]),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.collections_rounded, color: Colors.black, size: 11),
+                  SizedBox(width: 3),
+                  Text(
+                    'Shop',
+                    style: TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w900),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      child: _loading
+          ? const SizedBox(
               height: 82,
               child: Center(child: CircularProgressIndicator(color: Color(0xFFFFCA28), strokeWidth: 2)),
             )
-          else if (_items.isEmpty)
-            GestureDetector(
-              onTap: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SvipPointsShopScreen()),
-                );
-                if (mounted) _loadGallery();
-              },
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(Icons.collections_bookmark_rounded, color: Colors.white38, size: 28),
-                    SizedBox(height: 6),
-                    Text(
-                      'No gallery items yet',
-                      style: TextStyle(color: Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Tap to buy SVIP Props, Frames & Gifts',
-                      style: TextStyle(color: Color(0xFFFFD54F), fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            SizedBox(
-              height: 112,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _items.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (ctx, i) {
-                  final item = _items[i];
-                  final equipped = item['is_equipped'] == true;
-                  return GestureDetector(
-                    onTap: () => _openItemActions(item),
-                    child: Container(
-                      width: 96,
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.38),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: equipped ? const Color(0xFF10B981) : const Color(0xFFFFCA28).withValues(alpha: 0.3),
-                          width: equipped ? 1.5 : 1,
+          : _items.isEmpty
+              ? GestureDetector(
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SvipPointsShopScreen()),
+                    );
+                    if (mounted) _loadGallery();
+                  },
+                  child: const SizedBox(
+                    width: double.infinity,
+                    height: 84,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.collections_bookmark_rounded, color: Colors.white38, size: 28),
+                        SizedBox(height: 6),
+                        Text(
+                          'No gallery items yet',
+                          style: TextStyle(color: Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
-                      ),
-                      child: Stack(
-                        children: [
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                        SizedBox(height: 2),
+                        Text(
+                          'Tap to buy SVIP Props, Frames & Gifts',
+                          style: TextStyle(color: Color(0xFFFFD54F), fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : SizedBox(
+                  height: 112,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _items.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (ctx, i) {
+                      final item = _items[i];
+                      final equipped = item['is_equipped'] == true;
+                      return GestureDetector(
+                        onTap: () => _openItemActions(item),
+                        child: Container(
+                          width: 96,
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.38),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: equipped ? const Color(0xFF10B981) : const Color(0xFFFFCA28).withValues(alpha: 0.3),
+                              width: equipped ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Stack(
                             children: [
-                              Center(child: _buildMedia(item, size: 54)),
-                              const SizedBox(height: 6),
-                              Text(
-                                item['title']?.toString() ?? 'Item',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Center(child: _buildMedia(item, size: 54)),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    item['title']?.toString() ?? 'Item',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    equipped ? 'Active ✓' : 'Use / Gift',
+                                    style: TextStyle(
+                                      color: equipped ? const Color(0xFF4ADE80) : const Color(0xFFFFD54F),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                equipped ? 'Active ✓' : 'Use / Gift',
-                                style: TextStyle(
-                                  color: equipped ? const Color(0xFF4ADE80) : const Color(0xFFFFD54F),
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
+                              if (equipped)
+                                const Positioned(
+                                  top: 0,
+                                  right: 0,
+                                  child: Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 15),
                                 ),
-                              ),
                             ],
                           ),
-                          if (equipped)
-                            const Positioned(
-                              top: 0,
-                              right: 0,
-                              child: Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 15),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1B1828),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: (bgUrl != null && bgUrl.isNotEmpty)
-          ? Stack(
-              children: [
-                Positioned.fill(child: CachedImageLoader(imageUrl: bgUrl, fit: BoxFit.cover)),
-                Positioned.fill(child: Container(color: Colors.black.withValues(alpha: 0.45))),
-                content,
-              ],
-            )
-          : content,
+                        ),
+                      );
+                    },
+                  ),
+                ),
     );
   }
 }

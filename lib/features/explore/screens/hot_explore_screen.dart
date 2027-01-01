@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/model_profile.dart';
+import '../../../core/services/country_service.dart';
 import '../../../core/services/hive_cache_service.dart';
 import '../../../core/services/live_sync_service.dart';
-import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/livu_empty_state_card.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../widgets/explore_header.dart';
@@ -88,11 +87,11 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
       if (mounted) _loadHomeFeed(forceNetwork: true);
     });
     _liveSyncSub = LiveSyncService.instance.onDomains(
-      {'hosts', 'gift_ticker', 'gifts', 'badges', 'svip', 'languages', 'global'},
+      {'hosts', 'gift_ticker', 'gifts', 'badges', 'svip', 'languages', 'countries', 'global'},
       () {
         if (mounted) {
           _loadHomeFeed(forceNetwork: true);
-          _loadAdminRegions();
+          _loadAdminRegions(forceRefresh: true);
         }
       },
     );
@@ -237,68 +236,39 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
     }
   }
 
-  Future<void> _loadAdminRegions() async {
+  Future<void> _loadAdminRegions({bool forceRefresh = false}) async {
     try {
-      final langs = await PlatformEngagementApiService.getAppLanguages();
-      if (!mounted || langs.isEmpty) return;
-
-      const langToCountry = <String, List<String>>{
-        'en': ['USA', 'United States 🇺🇸', 'United States'],
-        'bn': ['BD', 'Bangladesh 🇧🇩', 'Bangladesh'],
-        'hi': ['IN', 'India 🇮🇳', 'India'],
-        'ur': ['PK', 'Pakistan 🇵🇰', 'Pakistan'],
-        'ar': ['SA', 'Saudi Arabia 🇸🇦', 'Saudi Arabia'],
-        'tr': ['TR', 'Turkey 🇹🇷', 'Turkey'],
-        'es': ['ES', 'Spain 🇪🇸', 'Spain'],
-        'pt': ['BR', 'Brazil 🇧🇷', 'Brazil'],
-        'de': ['DE', 'Germany 🇩🇪', 'Germany'],
-        'id': ['ID', 'Indonesia 🇮🇩', 'Indonesia'],
-        'fr': ['FR', 'France 🇫🇷', 'France'],
-        'ru': ['RU', 'Russia 🇷🇺', 'Russia'],
-        'zh': ['CN', 'China 🇨🇳', 'China'],
-        'ja': ['JP', 'Japan 🇯🇵', 'Japan'],
-        'ko': ['KR', 'South Korea 🇰🇷', 'South Korea'],
-        'ms': ['MY', 'Malaysia 🇲🇾', 'Malaysia'],
-        'vi': ['VN', 'Vietnam 🇻🇳', 'Vietnam'],
-        'th': ['TH', 'Thailand 🇹🇭', 'Thailand'],
-        'fil': ['PH', 'Philippines 🇵🇭', 'Philippines'],
-      };
+      // Load ONLY Admin-active countries (EXACT same list used in Registration!)
+      final countries = await CountryService.getCountries(forceRefresh: forceRefresh);
+      if (!mounted) return;
 
       final List<Map<String, String>> built = [
-        {'code': 'ALL', 'name': 'Global (All Countries) 🌐', 'value': 'All', 'flag_url': ''},
+        {'code': 'ALL', 'name': 'Global (All Countries)', 'value': 'All', 'flag': '🌐'},
       ];
       final seen = <String>{'all'};
 
-      for (final l in langs) {
-        if (l['is_active'] == false) continue;
-        final rawCode = (l['code'] ?? '').toString().trim().toLowerCase();
-        final title = (l['title'] ?? '').toString().trim();
-        final flagUrl = (l['flag_icon_url'] ?? '').toString().trim();
-        final mapped = langToCountry[rawCode];
-        final code = mapped != null ? mapped[0] : (rawCode.isNotEmpty ? rawCode.toUpperCase() : 'GLB');
-        final displayName = mapped != null ? mapped[1] : (title.isNotEmpty ? title : code);
-        final countryVal = mapped != null ? mapped[2] : (title.isNotEmpty ? title : code);
-
-        if (seen.add(countryVal.toLowerCase())) {
+      for (final c in countries) {
+        final name = c.name.trim();
+        if (name.isEmpty) continue;
+        if (seen.add(name.toLowerCase())) {
           built.add({
-            'code': code,
-            'name': displayName,
-            'value': countryVal,
-            'flag_url': flagUrl,
+            'code': c.code.isNotEmpty ? c.code.toUpperCase() : name.substring(0, 2).toUpperCase(),
+            'name': name,
+            'value': name,
+            'flag': c.flag.isNotEmpty ? c.flag : '🌐',
           });
         }
       }
 
-      if (mounted && built.length > 1) {
+      if (mounted) {
         setState(() => _adminRegions = built);
       }
     } catch (_) {}
   }
 
-  void _showCountrySelector() {
-    if (_adminRegions.isEmpty) {
-      _loadAdminRegions();
-    }
+  Future<void> _showCountrySelector() async {
+    await _loadAdminRegions(forceRefresh: true);
+    if (!mounted) return;
     String filterText = '';
 
     showModalBottomSheet(
@@ -312,11 +282,11 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
         final baseCountries = _adminRegions.isNotEmpty
             ? _adminRegions
             : [
-                {'code': 'ALL', 'name': 'Global (All Countries) 🌐', 'value': 'All', 'flag_url': ''},
-                {'code': 'BD', 'name': 'Bangladesh 🇧🇩', 'value': 'Bangladesh', 'flag_url': ''},
-                {'code': 'PK', 'name': 'Pakistan 🇵🇰', 'value': 'Pakistan', 'flag_url': ''},
-                {'code': 'IN', 'name': 'India 🇮🇳', 'value': 'India', 'flag_url': ''},
-                {'code': 'USA', 'name': 'United States 🇺🇸', 'value': 'United States', 'flag_url': ''},
+                {'code': 'ALL', 'name': 'Global (All Countries)', 'value': 'All', 'flag': '🌐'},
+                {'code': 'BD', 'name': 'Bangladesh', 'value': 'Bangladesh', 'flag': '🇧🇩'},
+                {'code': 'PK', 'name': 'Pakistan', 'value': 'Pakistan', 'flag': '🇵🇰'},
+                {'code': 'IN', 'name': 'India', 'value': 'India', 'flag': '🇮🇳'},
+                {'code': 'US', 'name': 'United States', 'value': 'United States', 'flag': '🇺🇸'},
               ];
 
         return StatefulBuilder(
@@ -339,7 +309,7 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(sheetCtx).size.height * 0.72,
+                  maxHeight: MediaQuery.of(sheetCtx).size.height * 0.78,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -356,19 +326,28 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
                       ),
                     ),
                     const SizedBox(height: 14),
-                    const Text(
-                      'Select Country / Region (Live AJAX Filter)',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Select Country / Region',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          '${filtered.length} countries',
+                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       style: const TextStyle(color: Colors.white, fontSize: 14),
                       decoration: InputDecoration(
-                        hintText: 'Search country (e.g. Bangladesh, Pakistan, India, USA)...',
+                        hintText: 'Search any country (e.g. Bangladesh, Pakistan, India, USA)...',
                         hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
                         prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 20),
                         filled: true,
@@ -389,19 +368,12 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
                         itemBuilder: (_, idx) {
                           final c = filtered[idx];
                           final isSelected = _selectedCountryName.toLowerCase() == (c['value'] ?? '').toLowerCase();
-                          final flagUrl = c['flag_url'] ?? '';
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                            leading: flagUrl.isNotEmpty
-                                ? ClipOval(
-                                    child: CachedImageLoader(
-                                      imageUrl: CachedImageLoader.normalize(flagUrl),
-                                      width: 28,
-                                      height: 28,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  )
-                                : const Icon(Icons.public_rounded, color: Color(0xFFC084FC), size: 24),
+                            leading: Text(
+                              c['flag'] ?? '🌐',
+                              style: const TextStyle(fontSize: 22),
+                            ),
                             title: Text(
                               c['name'] ?? '',
                               style: TextStyle(
@@ -416,6 +388,9 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
                               setState(() {
                                 _selectedCountryCode = c['code'] ?? 'ALL';
                                 _selectedCountryName = c['value'] ?? 'All';
+                                if (_selectedTabIndex != 0) {
+                                  _selectedTabIndex = 0;
+                                }
                               });
                               Navigator.pop(sheetCtx);
                               _loadHomeFeed(forceNetwork: true);

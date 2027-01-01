@@ -93,9 +93,47 @@ class FolderTabShowcaseCard extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Main Folder-Tab Shaped Outer Shell
+        // Floating Top-Right 3D Decoration Image/Video (Admin Uploadable!)
+        // Soft bottom fade + tucked behind the card rim so it blends as ONE unified graphic!
+        Positioned(
+          top: 4,
+          right: 12,
+          child: IgnorePointer(
+            child: ShaderMask(
+              shaderCallback: (Rect bounds) {
+                return const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white,
+                    Colors.white,
+                    Color(0xD8FFFFFF),
+                    Colors.transparent,
+                  ],
+                  stops: [0.0, 0.52, 0.78, 1.0],
+                ).createShader(bounds);
+              },
+              blendMode: BlendMode.dstIn,
+              child: SizedBox(
+                width: 112,
+                height: 88,
+                child: hasTopIcon
+                    ? _buildTopIconMedia(topRightIconUrl!)
+                    : Align(
+                        alignment: Alignment.topCenter,
+                        child: Transform.scale(
+                          scale: 1.45,
+                          child: fallbackTopRightIcon,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+
+        // Main Folder-Tab Shaped Outer Shell (sits in front so bottom half of 3D icon tucks behind it!)
         Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.only(top: 12),
           child: ClipPath(
             clipper: const FolderTabCardClipper(
               tabHeight: 34,
@@ -120,10 +158,6 @@ class FolderTabShowcaseCard extends StatelessWidget {
                         fit: BoxFit.cover,
                       ),
                     ),
-                  if (hasBg)
-                    Positioned.fill(
-                      child: Container(color: Colors.black.withValues(alpha: 0.35)),
-                    ),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -132,52 +166,32 @@ class FolderTabShowcaseCard extends StatelessWidget {
                         onTap: onHeaderTap,
                         behavior: HitTestBehavior.opaque,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 120, 8),
+                          padding: const EdgeInsets.fromLTRB(16, 10, 128, 8),
                           child: headerTitle,
                         ),
                       ),
 
-                      // Rounded Inner Content Tray
+                      // Rounded Inner Content Tray (transparent when custom bg image is uploaded; colored fallback when no bg image)
                       Container(
                         width: double.infinity,
                         margin: const EdgeInsets.fromLTRB(10, 2, 10, 10),
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: innerTrayColor,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            width: 0.8,
-                          ),
-                        ),
+                        decoration: hasBg
+                            ? null
+                            : BoxDecoration(
+                                color: innerTrayColor,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  width: 0.8,
+                                ),
+                              ),
                         child: child,
                       ),
                     ],
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-
-        // Floating Top-Right 3D Decoration Image/Video (Admin Uploadable!)
-        // Larger box that tucks slightly into the top of the Gifts Received / Gallery tray!
-        Positioned(
-          top: -4,
-          right: 12,
-          child: IgnorePointer(
-            child: SizedBox(
-              width: 98,
-              height: 76,
-              child: hasTopIcon
-                  ? _buildTopIconMedia(topRightIconUrl!)
-                  : Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Transform.scale(
-                        scale: 1.25,
-                        child: fallbackTopRightIcon,
-                      ),
-                    ),
             ),
           ),
         ),
@@ -195,16 +209,16 @@ class FolderTabShowcaseCard extends StatelessWidget {
     if (isVid) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(14),
-        child: buildAnimatedVideoFrameOverlay(clean, size: 84, scale: 1.06),
+        child: buildAnimatedVideoFrameOverlay(clean, size: 96, scale: 1.06),
       );
     }
     if (isGiftPlayerFormat(clean)) {
-      return buildGiftPlayerAssetView(clean, width: 98, height: 76, loops: 0);
+      return buildGiftPlayerAssetView(clean, width: 112, height: 88, loops: 0);
     }
     return CachedImageLoader(
       imageUrl: clean,
-      width: 98,
-      height: 76,
+      width: 112,
+      height: 88,
       fit: BoxFit.contain,
     );
   }

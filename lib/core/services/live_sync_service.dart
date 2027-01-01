@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
+import 'country_service.dart';
 import 'customer_profile_icon_service.dart';
 import 'gifts_api_service.dart';
 import '../../features/auth/services/auth_api_service.dart';
@@ -52,16 +54,38 @@ class LiveSyncService {
   /// Live Personal Theme equipped by THIS user (affects ONLY this user's app/stream live via AJAX).
   final ValueNotifier<Map<String, dynamic>?> userActiveThemeNotifier = ValueNotifier(null);
 
+  /// Live Admin App Colors Studio palette (background, surface, buttons, nav bar, text, gold — AJAX).
+  final ValueNotifier<Map<String, dynamic>?> appColorsNotifier = ValueNotifier(null);
+
+  /// Live Admin "All Buttons" custom icon URLs map (Bottom Nav + 1-to-1 Call / Live Stream — AJAX).
+  final ValueNotifier<Map<String, String?>> appButtonsNotifier = ValueNotifier({});
+
+  Color? colorToken(String key) {
+    final map = appColorsNotifier.value;
+    if (map == null || map['is_custom_active'] != true) return null;
+    final raw = map[key]?.toString().replaceAll('#', '').trim() ?? '';
+    if (raw.length == 6) {
+      final v = int.tryParse('FF$raw', radix: 16);
+      if (v != null) return Color(v);
+    }
+    return null;
+  }
+
+  String? buttonIconUrl(String key) {
+    final v = appButtonsNotifier.value[key];
+    return (v != null && v.isNotEmpty) ? v : null;
+  }
+
   Map<String, dynamic>? get latestUser => _lastUser;
   Map<String, dynamic>? get effectiveTheme => userActiveThemeNotifier.value ?? globalAppThemeNotifier.value;
 
-  /// Start the global real-time sync loop (staggered by 1.5s on boot so Home Feed gets 100% network priority for <300ms load).
+  /// Start the global real-time sync loop (1-second ultra-fast AJAX sync, guarded by _inFlight so it never queues).
   void start() {
     if (_timer != null && _timer!.isActive) return;
-    Future.delayed(const Duration(milliseconds: 1500), () {
+    Future.delayed(const Duration(milliseconds: 900), () {
       _pollOnce();
     });
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _pollOnce());
+    _timer = Timer.periodic(const Duration(milliseconds: 1000), (_) => _pollOnce());
   }
 
   void stop() {
@@ -131,6 +155,31 @@ class LiveSyncService {
         if (_initialized) changed.add('themes');
       }
 
+      // Live Admin App Colors Studio palette
+      if (body['app_colors'] is Map) {
+        final nextColors = Map<String, dynamic>.from(body['app_colors'] as Map);
+        final nextSig = jsonEncode(nextColors);
+        final prevSig = appColorsNotifier.value != null ? jsonEncode(appColorsNotifier.value) : '';
+        if (nextSig != prevSig) {
+          appColorsNotifier.value = nextColors;
+          if (_initialized) changed.add('app_colors');
+        }
+      }
+
+      // Live Admin "All Buttons" custom icon URLs
+      if (body['app_buttons'] is Map) {
+        final nextBtns = <String, String?>{};
+        (body['app_buttons'] as Map).forEach((k, v) {
+          nextBtns[k.toString()] = v?.toString();
+        });
+        final nextSig = jsonEncode(nextBtns);
+        final prevSig = jsonEncode(appButtonsNotifier.value);
+        if (nextSig != prevSig) {
+          appButtonsNotifier.value = nextBtns;
+          if (_initialized) changed.add('app_buttons');
+        }
+      }
+
       bool userChanged = false;
       Map<String, dynamic>? liveUser;
       if (body['user'] is Map) {
@@ -181,6 +230,10 @@ class LiveSyncService {
       }
       if (changed.contains('gifts')) {
         GiftsApiService.invalidateCache();
+      }
+      if (changed.contains('countries') || changed.contains('global')) {
+        CountryService.invalidateCache();
+        CountryService.getCountries(forceRefresh: true);
       }
 
       if (changed.isNotEmpty || userChanged) {
