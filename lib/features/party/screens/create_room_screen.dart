@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/group_room.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/party_room_api_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../auth/services/auth_api_service.dart';
 import 'voice_party_room_screen.dart';
 import 'video_party_room_screen.dart';
 
@@ -63,85 +65,82 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
 
   Future<void> _startPartyRoom() async {
     final title = _titleController.text.trim().isEmpty ? 'My Live Fun Hangout 🥳✨' : _titleController.text.trim();
-
-    setState(() => _isCreating = true);
-
     final roomTypeStr = _selectedType == PartyRoomType.audioVoice ? 'voice' : 'video';
 
-    final result = await PartyRoomApiService.createPartyRoom(
+    // ⚡ 0ms Instant Optimistic Room Creation via AJAX (zero loading spinner!)
+    final savedUser = AuthApiService.getSavedUserSync();
+    final liveUser = LiveSyncService.instance.latestUser;
+    final myId = savedUser?['id']?.toString() ?? savedUser?['user_id']?.toString() ?? '1';
+    final myName = savedUser?['name']?.toString() ?? savedUser?['first_name']?.toString() ?? 'Host';
+    final myAvatar = savedUser?['avatar']?.toString() ?? savedUser?['profile_photo']?.toString() ?? '';
+    final myFrame = (liveUser?['svip_frame_url']?.toString().isNotEmpty == true)
+        ? liveUser!['svip_frame_url'].toString()
+        : ((savedUser?['svip_frame_url']?.toString().isNotEmpty == true)
+            ? savedUser!['svip_frame_url'].toString()
+            : savedUser?['avatar_frame_url']?.toString());
+
+    final optimisticRoom = GroupPartyRoom(
+      id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
+      roomId: 'PR${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+      title: title,
+      hostId: myId,
+      hostName: myName,
+      hostAvatar: myAvatar,
+      coverUrl: myAvatar,
+      channelName: 'party_${roomTypeStr}_${DateTime.now().millisecondsSinceEpoch}',
+      roomType: _selectedType,
+      tag: _selectedTag,
+      maxSeats: 8,
+      occupiedSeats: 1,
+      audienceCount: 1,
+      seats: [
+        RoomSeat(
+          seatIndex: 0,
+          userId: myId,
+          userName: myName,
+          userAvatar: myAvatar,
+          frameSvgUrl: myFrame,
+          isHost: true,
+          isSpeaking: false,
+          status: 'occupied',
+          role: 'host',
+        ),
+        ...List.generate(7, (index) => RoomSeat(seatIndex: index + 1)),
+      ],
+    );
+
+    final createFuture = PartyRoomApiService.createPartyRoom(
       roomTitle: title,
       roomType: roomTypeStr,
       topicTag: _selectedTag,
-      maxSeats: 10,
+      maxSeats: 8,
       coinRatePerMinute: 100,
     );
 
     if (!mounted) return;
-    setState(() => _isCreating = false);
-
-    if (result['success'] == true && result['room'] is GroupPartyRoom) {
-      final GroupPartyRoom createdRoom = result['room'] as GroupPartyRoom;
-
-      if (_selectedType == PartyRoomType.audioVoice) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => VoicePartyRoomScreen(room: createdRoom),
+    if (_selectedType == PartyRoomType.audioVoice) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => VoicePartyRoomScreen(
+            room: optimisticRoom,
+            pendingCreateFuture: createFuture,
           ),
-        );
-      } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => VideoPartyRoomScreen(room: createdRoom),
-          ),
-        );
-      }
-    } else {
-      // Fallback local room for offline or graceful recovery
-      final localRoom = GroupPartyRoom(
-        id: 'room_${DateTime.now().millisecondsSinceEpoch}',
-        roomId: 'PR${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
-        title: title,
-        hostId: '1',
-        hostName: 'You (Host)',
-        hostAvatar: '',
-        coverUrl: '',
-        channelName: 'party_${_selectedType == PartyRoomType.audioVoice ? "voice" : "video"}_${DateTime.now().millisecondsSinceEpoch}',
-        roomType: _selectedType,
-        tag: _selectedTag,
-        maxSeats: 10,
-        occupiedSeats: 1,
-        audienceCount: 1,
-        seats: [
-          const RoomSeat(
-            seatIndex: 0,
-            userId: '1',
-            userName: 'You (Host)',
-            isHost: true,
-            isSpeaking: true,
-            status: 'occupied',
-            role: 'host',
-          ),
-          ...List.generate(9, (index) => RoomSeat(seatIndex: index + 1)),
-        ],
+        ),
       );
-
-      if (_selectedType == PartyRoomType.audioVoice) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => VoicePartyRoomScreen(room: localRoom),
-          ),
-        );
-      } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => VideoPartyRoomScreen(room: localRoom),
-          ),
-        );
-      }
+    } else {
+      setState(() => _isCreating = true);
+      final result = await createFuture;
+      if (!mounted) return;
+      setState(() => _isCreating = false);
+      final GroupPartyRoom roomToOpen =
+          (result['success'] == true && result['room'] is GroupPartyRoom) ? result['room'] as GroupPartyRoom : optimisticRoom;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => VideoPartyRoomScreen(room: roomToOpen),
+        ),
+      );
     }
   }
 

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/animated_video_frame_mobile.dart'
+    if (dart.library.html) '../../../core/widgets/animated_video_frame_web.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 
 class VoicePartySeatWidget extends StatefulWidget {
@@ -187,24 +189,36 @@ class _VoicePartySeatWidgetState extends State<VoicePartySeatWidget>
                       ),
                     ),
 
-                    // Custom Avatar Frame Overlay (if user has one equipped)
+                    // Custom Avatar Frame Overlay (supports SVIP animated MP4/WebM, GIF, PNG, WebP & SVG — identical to Profile!)
                     if (cleanFrame != null && cleanFrame.isNotEmpty)
                       Positioned(
-                        left: -4,
-                        right: -4,
-                        top: -4,
-                        bottom: -4,
+                        left: -10,
+                        right: -10,
+                        top: -10,
+                        bottom: -10,
                         child: IgnorePointer(
-                          child: cleanFrame.toLowerCase().contains('.svg')
-                              ? SvgPicture.network(
-                                  cleanFrame,
-                                  fit: BoxFit.contain,
-                                  placeholderBuilder: (_) => const SizedBox.shrink(),
+                          child: (cleanFrame.toLowerCase().contains('.mp4') ||
+                                  cleanFrame.toLowerCase().contains('.webm') ||
+                                  cleanFrame.toLowerCase().contains('.mov') ||
+                                  cleanFrame.toLowerCase().contains('.m4v'))
+                              ? Center(
+                                  child: buildAnimatedVideoFrameOverlay(
+                                    cleanFrame,
+                                    size: 86,
+                                    scale: 1.15,
+                                  ),
                                 )
-                              : CachedImageLoader(
-                                  imageUrl: cleanFrame,
-                                  fit: BoxFit.contain,
-                                ),
+                              : (cleanFrame.toLowerCase().contains('.svg')
+                                  ? SvgPicture.network(
+                                      cleanFrame,
+                                      fit: BoxFit.contain,
+                                      placeholderBuilder: (_) => const SizedBox.shrink(),
+                                    )
+                                  : Image.network(
+                                      cleanFrame,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                                    )),
                         ),
                       ),
 

@@ -27,10 +27,12 @@ import '../../wallet/screens/wallet_screen.dart';
 
 class VoicePartyRoomScreen extends StatefulWidget {
   final GroupPartyRoom room;
+  final Future<Map<String, dynamic>>? pendingCreateFuture;
 
   const VoicePartyRoomScreen({
     super.key,
     required this.room,
+    this.pendingCreateFuture,
   });
 
   @override
@@ -244,8 +246,30 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
 
 
     _initUserData();
-    _joinRoomOnServer();
-    _loadMessages();
+    if (widget.pendingCreateFuture != null) {
+      // Background AJAX creation — seamlessly binds real server room ID without blocking UI!
+      widget.pendingCreateFuture!.then((res) {
+        if (!mounted || _roomClosedOrLeft) {
+          if (res['success'] == true && res['room'] is GroupPartyRoom) {
+            final created = res['room'] as GroupPartyRoom;
+            PartyRoomApiService.removeCachedPartyRoom(created.id);
+            unawaited(PartyRoomApiService.endRoom(created.id));
+          }
+          return;
+        }
+        if (res['success'] == true && res['room'] is GroupPartyRoom) {
+          final created = res['room'] as GroupPartyRoom;
+          setState(() {
+            _currentRoom = created;
+          });
+          _joinRoomOnServer();
+          _loadMessages();
+        }
+      }).catchError((_) {});
+    } else {
+      _joinRoomOnServer();
+      _loadMessages();
+    }
     _checkPendingRequests();
 
     // 1. Subscribe to Live Gifts & Reverb WebSockets
@@ -559,7 +583,8 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
   }
 
   Future<void> _joinRoomOnServer() async {
-    await PartyRoomApiService.joinRoom(widget.room.id);
+    if (_currentRoom.id.startsWith('temp_')) return;
+    await PartyRoomApiService.joinRoom(_currentRoom.id);
   }
 
   Future<void> _checkPendingRequests() async {
@@ -573,7 +598,8 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
   }
 
   Future<void> _loadMessages() async {
-    final msgs = await PartyRoomApiService.getMessages(widget.room.id);
+    if (_currentRoom.id.startsWith('temp_')) return;
+    final msgs = await PartyRoomApiService.getMessages(_currentRoom.id);
     if (mounted && msgs.isNotEmpty) {
       setState(() {
         _messages.clear();
@@ -594,13 +620,41 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
   }
 
   Future<void> _refreshRoomState() async {
-    final updated = await PartyRoomApiService.getPartyRoomDetails(widget.room.id);
+    if (_currentRoom.id.startsWith('temp_')) return;
+    final updated = await PartyRoomApiService.getPartyRoomDetails(_currentRoom.id);
     if (updated != null && mounted) {
+      final liveUser = LiveSyncService.instance.latestUser;
+      final savedUserSync = AuthApiService.getSavedUserSync();
+      final myFrame = (liveUser?['svip_frame_url']?.toString().isNotEmpty == true)
+          ? liveUser!['svip_frame_url'].toString()
+          : ((savedUserSync?['svip_frame_url']?.toString().isNotEmpty == true)
+              ? savedUserSync!['svip_frame_url'].toString()
+              : savedUserSync?['avatar_frame_url']?.toString());
       setState(() {
         _currentRoom = updated;
         _seats = List.from(updated.seats);
         while (_seats.length < 8) {
           _seats.add(RoomSeat(seatIndex: _seats.length));
+        }
+        if (_isHost && _seats.isNotEmpty && myFrame != null && myFrame.isNotEmpty) {
+          final s0 = _seats[0];
+          _seats[0] = RoomSeat(
+            seatIndex: s0.seatIndex,
+            userId: s0.userId ?? _currentRoom.hostId,
+            accountId: s0.accountId,
+            userName: s0.userName ?? _currentRoom.hostName,
+            userAvatar: s0.userAvatar ?? _currentRoom.hostAvatar,
+            frameSvgUrl: myFrame,
+            isHost: true,
+            isMuted: s0.isMuted,
+            isVideoMuted: s0.isVideoMuted,
+            isSpeaking: s0.isSpeaking,
+            level: s0.level,
+            isVerified: s0.isVerified,
+            coinsReceived: s0.coinsReceived,
+            status: 'occupied',
+            role: 'host',
+          );
         }
 
         if (_seats.isNotEmpty && _seats[0].isEmpty) {
@@ -1740,20 +1794,27 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
 
       _roomClosedOrLeft = true;
       _pollingTimer?.cancel();
+      final activeId = _currentRoom.id;
+      PartyRoomApiService.removeCachedPartyRoom(activeId);
       PartyRoomApiService.removeCachedPartyRoom(widget.room.id);
       // Instant 0ms AJAX room termination without blocking Host UI!
-      unawaited(PartyRoomApiService.endRoom(widget.room.id));
+      if (!activeId.startsWith('temp_')) {
+        unawaited(PartyRoomApiService.endRoom(activeId));
+      }
       unawaited(_room?.disconnect() ?? Future.value());
       if (mounted) {
-        Navigator.pop(context, {'ended': true, 'room_id': widget.room.id});
+        Navigator.pop(context, {'ended': true, 'room_id': activeId});
       }
     } else {
       _roomClosedOrLeft = true;
       _pollingTimer?.cancel();
-      unawaited(PartyRoomApiService.leaveRoom(widget.room.id));
+      final activeId = _currentRoom.id;
+      if (!activeId.startsWith('temp_')) {
+        unawaited(PartyRoomApiService.leaveRoom(activeId));
+      }
       unawaited(_room?.disconnect() ?? Future.value());
       if (mounted) {
-        Navigator.pop(context, {'left': true, 'room_id': widget.room.id});
+        Navigator.pop(context, {'left': true, 'room_id': activeId});
       }
     }
   }
