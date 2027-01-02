@@ -12,6 +12,7 @@ class CachedImageLoader extends StatelessWidget {
   final double? height;
   final BorderRadius? borderRadius;
   final Widget? placeholder;
+  final int? memCacheWidth;
 
   const CachedImageLoader({
     super.key,
@@ -21,7 +22,56 @@ class CachedImageLoader extends StatelessWidget {
     this.height,
     this.borderRadius,
     this.placeholder,
+    this.memCacheWidth,
   });
+
+  /// Returns true if the URL points to a raster image that Flutter's image cache can precache.
+  static bool isRasterUrl(String? rawUrl) {
+    final clean = normalize(rawUrl);
+    if (clean.isEmpty || !(clean.startsWith('http://') || clean.startsWith('https://'))) {
+      return false;
+    }
+    final lower = clean.split('?').first.toLowerCase();
+    if (lower.endsWith('.svg') ||
+        lower.endsWith('.mp4') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.m4v') ||
+        lower.endsWith('.svga') ||
+        lower.endsWith('.json') ||
+        clean.contains('/uploads/gifts/') ||
+        clean.contains('/coin_packages/')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Pre-warms a batch of raster image URLs into disk + RAM image cache in parallel.
+  static Future<void> precacheUrls(
+    BuildContext context,
+    Iterable<String?> rawUrls, {
+    int limit = 16,
+    int? memCacheWidth,
+  }) async {
+    final seen = <String>{};
+    final futures = <Future<void>>[];
+    for (final raw in rawUrls) {
+      if (futures.length >= limit) break;
+      final clean = normalize(raw);
+      if (clean.isEmpty || !seen.add(clean) || !isRasterUrl(clean)) continue;
+      if (!context.mounted) break;
+      final provider = CachedNetworkImageProvider(
+        clean,
+        maxWidth: memCacheWidth,
+      );
+      futures.add(
+        precacheImage(provider, context, onError: (_, __) {}).catchError((_) {}),
+      );
+    }
+    if (futures.isNotEmpty) {
+      await Future.wait(futures, eagerError: false);
+    }
+  }
 
   /// Automatically normalizes relative paths, local files, or placeholder hosts
   static String normalize(String? rawUrl) {
@@ -144,13 +194,19 @@ class CachedImageLoader extends StatelessWidget {
     }
     // 3. Network image with instant memory/disk caching & zero-spinner placeholder
     else if (cleanUrl.isNotEmpty && (cleanUrl.startsWith('http://') || cleanUrl.startsWith('https://'))) {
+      final int? effectiveMemWidth = memCacheWidth ??
+          (width != null && width!.isFinite && width! > 0
+              ? (width! * 2.5).round().clamp(48, 720)
+              : null);
       imageWidget = CachedNetworkImage(
         imageUrl: cleanUrl,
         width: width,
         height: height,
         fit: fit,
-        fadeInDuration: const Duration(milliseconds: 100),
-        fadeOutDuration: const Duration(milliseconds: 100),
+        memCacheWidth: effectiveMemWidth,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholderFadeInDuration: Duration.zero,
         placeholder: (context, url) => placeholder ?? _buildPlaceholder(),
         errorWidget: (context, url, error) {
           if (cleanUrl.toLowerCase().endsWith('.svg') || cleanUrl.toLowerCase().contains('.svg')) {

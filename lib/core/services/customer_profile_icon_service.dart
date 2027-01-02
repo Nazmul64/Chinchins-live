@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_constants.dart';
@@ -66,6 +66,13 @@ class CustomerProfileIconService {
   /// 3. Get item metadata (title, badge_text, badge_color)
   static Map<String, dynamic>? getIconData(String key) {
     return _iconMap[key];
+  }
+
+  /// 3b. Precache all profile menu icon images into RAM/disk image cache
+  static Future<void> precacheAllIcons(BuildContext context) async {
+    final keys = {..._defaultIconUrls.keys, ..._iconMap.keys};
+    final urls = keys.map((k) => getIconUrl(k)).where((u) => u.isNotEmpty);
+    await CachedImageLoader.precacheUrls(context, urls, limit: 20, memCacheWidth: 128);
   }
 
   /// 4. Synchronize all 10 icons in background via /api/customer-profile-icons with ETag

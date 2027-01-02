@@ -70,6 +70,7 @@ class _ModelGridCardState extends State<ModelGridCard> with SingleTickerProvider
               CachedImageLoader(
                 imageUrl: model.avatarUrl,
                 fit: BoxFit.cover,
+                memCacheWidth: 480,
               ),
 
               // B. Subtle Gradient Overlay for Text Readability

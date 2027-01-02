@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/services/customer_profile_icon_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/remote_config_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -30,8 +32,28 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    // ⚡ Pre-warm Home Feed silently while user enters credentials (0ms instant feed on login!)
-    ProfileApiService.prefetchHomeFeedNow();
+    // ⚡ Pre-warm Home Feed, Nav Icons & Profile Icons silently while user enters credentials!
+    unawaited(_prewarmAssetsWhileTyping());
+  }
+
+  Future<void> _prewarmAssetsWhileTyping() async {
+    await Future.wait([
+      ProfileApiService.prefetchHomeFeedNow(),
+      LiveSyncService.instance.pollNow(),
+      CustomerProfileIconService.syncIconsBackground(),
+    ], eagerError: false);
+    if (!mounted) return;
+    final feed = ProfileApiService.getCachedHomeFeed();
+    unawaited(LiveSyncService.instance.precacheButtonIcons(context));
+    unawaited(CustomerProfileIconService.precacheAllIcons(context));
+    if (feed.isNotEmpty) {
+      unawaited(CachedImageLoader.precacheUrls(
+        context,
+        feed.take(10).map((m) => m.avatarUrl),
+        limit: 10,
+        memCacheWidth: 480,
+      ));
+    }
   }
 
   @override
@@ -87,12 +109,26 @@ class _LoginScreenState extends State<LoginScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Priority #1: If Home Feed is already pre-warmed (0ms), enter immediately with ZERO loading!
-      if (ProfileApiService.getCachedHomeFeed().isEmpty) {
-        await ProfileApiService.prefetchHomeFeedNow()
-            .timeout(const Duration(milliseconds: 700), onTimeout: () => const []);
+      // ⚡ Pre-warm Home Feed + visible card avatars + nav/profile icons before entering Home
+      var feed = ProfileApiService.getCachedHomeFeed();
+      if (feed.isEmpty) {
+        feed = await ProfileApiService.prefetchHomeFeedNow()
+            .timeout(const Duration(milliseconds: 1800), onTimeout: () => const []);
       } else {
         unawaited(ProfileApiService.prefetchHomeFeedNow());
+      }
+      if (mounted) {
+        await Future.wait([
+          LiveSyncService.instance.precacheButtonIcons(context),
+          CustomerProfileIconService.precacheAllIcons(context),
+          if (feed.isNotEmpty)
+            CachedImageLoader.precacheUrls(
+              context,
+              feed.take(8).map((m) => m.avatarUrl),
+              limit: 8,
+              memCacheWidth: 480,
+            ),
+        ], eagerError: false).timeout(const Duration(milliseconds: 1200), onTimeout: () => const []);
       }
       if (!mounted) return;
 

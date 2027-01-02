@@ -88,7 +88,7 @@ class _MeScreenState extends State<MeScreen> {
     _liveSyncSub = LiveSyncService.instance.stream.listen((event) {
       if (!mounted) return;
       if (event.hasAny(['profile_ui', 'vip_cards'])) {
-        _loadSpendLessBannerBg();
+        _loadSpendLessBannerBg(forceRefresh: true);
         CustomerProfileIconService.syncIconsBackground().then((_) {
           if (mounted) setState(() {});
         });
@@ -131,7 +131,8 @@ class _MeScreenState extends State<MeScreen> {
 
   void _startLiveBalanceSync() {
     _liveBalanceTimer?.cancel();
-    _liveBalanceTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+    // LiveSyncService already pushes live coins/beans/level every 2.5s; keep this as a lightweight 15s fallback.
+    _liveBalanceTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
       if (!mounted) return;
       try {
         final b = await WalletApiService.getWalletBalance(forceRefresh: true);
@@ -164,9 +165,9 @@ class _MeScreenState extends State<MeScreen> {
     });
   }
 
-  Future<void> _loadSpendLessBannerBg() async {
+  Future<void> _loadSpendLessBannerBg({bool forceRefresh = false}) async {
     try {
-      final data = await VipCardsApiService.getVipCards(forceRefresh: true);
+      final data = await VipCardsApiService.getVipCards(forceRefresh: forceRefresh);
       final banner = data['banner'];
       final rawBgs = data['profile_backgrounds'];
       if (!mounted) return;
@@ -1529,7 +1530,9 @@ class _MeScreenState extends State<MeScreen> {
         imageUrl: iconUrl,
         width: size,
         height: size,
+        memCacheWidth: 96,
         fit: BoxFit.contain,
+        placeholder: fallbackWidget,
       );
     }
     return fallbackWidget ?? const SizedBox.shrink();
@@ -1537,6 +1540,7 @@ class _MeScreenState extends State<MeScreen> {
 
   Widget _buildGridMenuItem(String key, String label, Color iconColor, IconData defaultIcon, {VoidCallback? onTap}) {
     final iconUrl = CustomerProfileIconService.getIconUrl(key);
+    final fallbackIcon = Icon(defaultIcon, color: iconColor, size: 24);
     return GestureDetector(
       onTap: onTap ?? () {},
       child: SizedBox(
@@ -1556,9 +1560,11 @@ class _MeScreenState extends State<MeScreen> {
                         imageUrl: iconUrl,
                         width: 28,
                         height: 28,
+                        memCacheWidth: 96,
                         fit: BoxFit.contain,
+                        placeholder: fallbackIcon,
                       )
-                    : Icon(defaultIcon, color: iconColor, size: 24),
+                    : fallbackIcon,
               ),
             ),
             const SizedBox(height: 6),

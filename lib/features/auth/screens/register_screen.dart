@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/gradient_button.dart';
 import '../../../core/services/country_service.dart';
+import '../../../core/services/customer_profile_icon_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../navigation/screens/main_navigation_screen.dart';
 import '../../me/screens/terms_of_service_screen.dart';
 import '../../me/screens/privacy_policy_screen.dart';
@@ -54,8 +57,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.initState();
     _loadAppLanguages();
     _loadCurrencies();
-    // ⚡ Pre-warm Home Feed silently while user fills the registration form (0ms instant feed on submit!)
-    ProfileApiService.prefetchHomeFeedNow();
+    // ⚡ Pre-warm Home Feed, Nav Icons & Profile Icons silently while user fills the registration form!
+    unawaited(_prewarmAssetsWhileTyping());
+  }
+
+  Future<void> _prewarmAssetsWhileTyping() async {
+    await Future.wait([
+      ProfileApiService.prefetchHomeFeedNow(),
+      LiveSyncService.instance.pollNow(),
+      CustomerProfileIconService.syncIconsBackground(),
+    ], eagerError: false);
+    if (!mounted) return;
+    final feed = ProfileApiService.getCachedHomeFeed();
+    unawaited(LiveSyncService.instance.precacheButtonIcons(context));
+    unawaited(CustomerProfileIconService.precacheAllIcons(context));
+    if (feed.isNotEmpty) {
+      unawaited(CachedImageLoader.precacheUrls(
+        context,
+        feed.take(10).map((m) => m.avatarUrl),
+        limit: 10,
+        memCacheWidth: 480,
+      ));
+    }
   }
 
   Future<void> _loadCurrencies() async {
@@ -256,19 +279,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         AuthApiService.setBearerToken(token.toString());
       }
 
-      // ⚡ Priority #1: If Home Feed is already pre-warmed (0ms), enter immediately with ZERO loading!
-      // Otherwise wait at most 700ms so user sees Home Feed in < 1 second.
-      if (ProfileApiService.getCachedHomeFeed().isEmpty) {
-        await ProfileApiService.prefetchHomeFeedNow()
-            .timeout(const Duration(milliseconds: 700), onTimeout: () => const []);
-      } else {
-        // Silent background AJAX refresh with the newly registered user's auth token
-        unawaited(ProfileApiService.prefetchHomeFeedNow());
-      }
-      if (!mounted) return;
-
-      // ⚡ Stagger secondary background prefetches so they never queue behind Home Feed
-      Future.delayed(const Duration(milliseconds: 1200), () {
+      // ⚡ Instant AJAX handoff (0ms wait — Home loads asynchronously via AJAX without blocking!)
+      unawaited(ProfileApiService.prefetchHomeFeedNow());
+      unawaited(LiveSyncService.instance.pollNow());
+      Future.delayed(const Duration(milliseconds: 600), () {
         AuthApiService.prefetchPostAuthEssentials();
       });
 

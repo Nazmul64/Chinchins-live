@@ -7,6 +7,7 @@ import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/profile_api_service.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/livu_empty_state_card.dart';
 import '../../auth/services/auth_api_service.dart';
 import '../widgets/explore_header.dart';
@@ -220,6 +221,14 @@ class _HotExploreScreenState extends State<HotExploreScreen> with AutomaticKeepA
             setState(() {
               _models = sorted;
             });
+            if (sorted.isNotEmpty) {
+              unawaited(CachedImageLoader.precacheUrls(
+                context,
+                sorted.take(12).map((m) => m.avatarUrl),
+                limit: 12,
+                memCacheWidth: 480,
+              ));
+            }
           }
         },
       );

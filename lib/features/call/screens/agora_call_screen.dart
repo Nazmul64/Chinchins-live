@@ -10,7 +10,9 @@ import '../../../core/services/signaling_service.dart';
 import '../../../core/services/foreground_task_service.dart';
 import '../../../core/services/feature_permission_service.dart';
 import '../../../core/utils/app_logger.dart';
+import '../../../core/services/hive_cache_service.dart';
 import '../../../core/services/live_sync_service.dart';
+import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/avatar_with_frame.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -24,12 +26,14 @@ import '../services/streaming_service.dart';
 import '../services/beauty_filter_engine.dart';
 import '../services/pip_call_overlay.dart';
 import '../widgets/call_end_confirmation_dialog.dart';
+import '../widgets/in_call_promotional_recharge_overlay.dart';
 import '../widgets/camera_filter_tray.dart';
 import '../widgets/in_call_profile_sheet.dart';
 import '../widgets/in_call_chat_overlay.dart';
 import '../widgets/in_call_gift_sheet.dart';
 import '../widgets/gift_animation_overlay.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
+import 'live_room_screen.dart';
 
 class ActiveAgoraCallSession {
   final String channelName;
@@ -121,6 +125,84 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
   final Set<int> _playedCallGiftIds = {};
   Timer? _timer;
   Timer? _pollingTimer;
+  Timer? _ajaxGiftSyncTimer;
+  int _lastAgoraAjaxGiftId = 0;
+  bool _agoraAjaxPrimed = false;
+  final Set<int> _playedAgoraAjaxGiftIds = {};
+
+  void _startAgoraCallAjaxSync() {
+    _ajaxGiftSyncTimer?.cancel();
+    _ajaxGiftSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) async {
+      if (!mounted || _isEndingCall) return;
+      final data = await RealtimeAjaxService.pollCallSync(
+        callId: (_callId ?? widget.callId)?.toString(),
+        channelName: _agoraChannelName ?? widget.channelName,
+        peerId: widget.model.id,
+        afterGiftId: _lastAgoraAjaxGiftId,
+      );
+      if (!mounted || data == null || _isEndingCall) return;
+
+      final myCoins = data['my_coins'];
+      if (myCoins != null) {
+        final c = int.tryParse('$myCoins');
+        if (c != null && c != _userGems) {
+          setState(() => _userGems = c);
+        }
+      }
+
+      final latestId = int.tryParse('${data['latest_gift_id'] ?? 0}') ?? _lastAgoraAjaxGiftId;
+      final gifts = (data['gifts'] is List) ? (data['gifts'] as List) : const [];
+
+      if (!_agoraAjaxPrimed) {
+        _agoraAjaxPrimed = true;
+        _lastAgoraAjaxGiftId = latestId;
+        for (final g in gifts) {
+          if (g is Map) {
+            final gid = int.tryParse('${g['id'] ?? 0}') ?? 0;
+            if (gid > 0) _playedAgoraAjaxGiftIds.add(gid);
+          }
+        }
+      } else if (gifts.isNotEmpty) {
+        _lastAgoraAjaxGiftId = latestId;
+        final saved = HiveCacheService.getCachedUserProfile();
+        final myId = int.tryParse('${saved?['id'] ?? saved?['user_id'] ?? 0}') ?? 0;
+
+        for (final raw in gifts) {
+          if (raw is! Map) continue;
+          final gid = int.tryParse('${raw['id'] ?? 0}') ?? 0;
+          if (gid <= 0 || !_playedAgoraAjaxGiftIds.add(gid)) continue;
+          final senderId = int.tryParse('${raw['sender_id'] ?? 0}') ?? 0;
+          if (myId > 0 && senderId == myId) continue;
+
+          final gName = raw['gift_name']?.toString() ?? 'Gift';
+          final animUrl = (raw['animation_url']?.toString().isNotEmpty == true)
+              ? raw['animation_url'].toString()
+              : (raw['icon_url']?.toString() ?? '');
+          final senderName = raw['sender_name']?.toString() ?? widget.model.name;
+          final coins = int.tryParse('${raw['total_coins'] ?? 100}') ?? 100;
+          final qty = int.tryParse('${raw['quantity'] ?? 1}') ?? 1;
+
+          _giftAnimKey.currentState?.playGiftAnimationDynamic(
+            giftName: gName,
+            animationUrl: animUrl,
+            senderName: senderName,
+            coins: coins,
+            combo: qty,
+          );
+          _chatKey.currentState?.addIncomingMessage({
+            'id': 'agora_ajax_gift_$gid',
+            'sender_name': senderName,
+            'message': '🎁 sent $gName ×$qty!',
+            'type': 'gift',
+          });
+        }
+      }
+
+      if (data['is_ended'] == true && !_isEndingCall) {
+        _endCall();
+      }
+    });
+  }
   Timer? _ringTimeoutTimer;
 
   // Grace period before treating a dropped partner as a hang-up. Agora reports
@@ -223,6 +305,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     _loadUserBalance();
     _loadFeaturedPackage();
     _loadCallConfig();
+    _startAgoraCallAjaxSync();
     FeaturePermissionService.instance.refreshPermissions().then((allowed) {
       if (!allowed && mounted) {
         setState(() => _currentFilter = BeautyFilterEngine.presets[0]);
@@ -482,8 +565,15 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
   Future<void> _initAgoraEngine() async {
     if (_hasStartedAgoraEngine) return;
+    // Strict mutual exclusivity: if Admin switched to VPS Hosting, Agora is 100% blocked.
+    if (!StreamingService.cachedIsAgora) {
+      AppLogger.call('AgoraInit', '🛑 Blocked Agora init because Admin active_driver is VPS Hosting.');
+      return;
+    }
     _hasStartedAgoraEngine = true;
     try {
+      // Release active LiveRoom microphone & audio engine so 1-to-1 call audio works cleanly
+      await LiveRoomScreen.pauseAudioForPrivateCall();
       AppLogger.call('AgoraInit', '🚀 Initializing Agora. AppId: $_agoraAppId, Channel: $_agoraChannelName, UID: $_agoraUid, isVideo: ${widget.isVideo}');
       await PermissionHelper.requestCallPermissions(isAudioOnly: !widget.isVideo);
       ForegroundTaskService.enterCallMode(isVideo: widget.isVideo);
@@ -887,23 +977,19 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     if (_isRechargeSheetOpen || !mounted) return;
     _isRechargeSheetOpen = true;
 
-    InCallRechargeGemsSheet.show(
+    InCallPromotionalRechargeOverlay.show(
       context,
-      model: widget.model,
+      activeHost: widget.model,
+      callSessionId: _callId ?? widget.callId,
       userGems: _userGems,
       ratePerMinute: _ratePerMinute,
-      onClose: () {
+      onTerminateCallToHome: () {
         _isRechargeSheetOpen = false;
-        if (_userGems < _ratePerMinute && mounted) {
-          setState(() {
-            _isVideoBlurred = true;
-          });
-          _engine?.muteLocalAudioStream(true);
-          _engine?.muteAllRemoteAudioStreams(true);
-        }
+        _endCall();
       },
-      onRechargeSuccess: (addedGems) {
+      onContinuePaidCall: (addedGems) {
         _isRechargeSheetOpen = false;
+        if (!mounted) return;
         setState(() {
           _userGems += addedGems;
           _isVideoBlurred = false;
@@ -912,7 +998,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
         _engine?.muteAllRemoteAudioStreams(false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('🎉 Gems added! Video call extended.'),
+            content: Text('🎉 Gems added! Paid video call resumed.'),
             backgroundColor: AppColors.onlineGreen,
             duration: Duration(seconds: 2),
           ),
@@ -920,13 +1006,6 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       },
     ).then((_) {
       _isRechargeSheetOpen = false;
-      if (_userGems < _ratePerMinute && mounted) {
-        setState(() {
-          _isVideoBlurred = true;
-        });
-        _engine?.muteLocalAudioStream(true);
-        _engine?.muteAllRemoteAudioStreams(true);
-      }
     });
   }
 
@@ -991,6 +1070,8 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
     StreamingService.isCallActive = false;
     _timer?.cancel();
     _timer = null;
+    _ajaxGiftSyncTimer?.cancel();
+    _ajaxGiftSyncTimer = null;
     _pollingTimer?.cancel();
     _pollingTimer = null;
     _ringTimeoutTimer?.cancel();
@@ -1023,6 +1104,8 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
       SignalingService().leaveCallRoom(callIdStr);
     }
     _callId = null;
+    // Resume LiveRoom audio if user was hosting/watching a Live Stream before this call
+    LiveRoomScreen.resumeAudioAfterPrivateCall();
   }
 
   void terminateCallCompletely() {

@@ -33,6 +33,7 @@ import '../widgets/in_call_gift_sheet.dart';
 import '../widgets/gift_animation_overlay.dart';
 import '../widgets/call_end_confirmation_dialog.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
+import 'live_room_screen.dart';
 
 class VideoCallScreen extends StatefulWidget {
   final ModelProfile model;
@@ -225,6 +226,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   void initState() {
     super.initState();
     StreamingService.isCallActive = true;
+    LiveRoomScreen.pauseAudioForPrivateCall();
     try {
       WakelockPlus.enable();
     } catch (_) {}
@@ -884,6 +886,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     }
     _callId = null;
     _channelName = null;
+    LiveRoomScreen.resumeAudioAfterPrivateCall();
   }
 
   /// 🛑 ৪৫ সেকেন্ড রিংগিং টাইমআউট হলে স্বয়ংক্রিয়ভাবে কল ক্যানসেল ও স্ক্রিন বন্ধ করা

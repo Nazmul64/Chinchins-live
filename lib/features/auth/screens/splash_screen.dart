@@ -3,9 +3,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../../core/services/app_cache_service.dart';
 import '../../../core/services/app_preloader.dart';
+import '../../../core/services/customer_profile_icon_service.dart';
 import '../../../core/services/fast_api_client.dart';
 import '../../../core/services/gifts_api_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/preloader_service.dart';
+import '../../../core/services/profile_api_service.dart';
+import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../navigation/screens/main_navigation_screen.dart';
 import '../../wallet/services/vip_cards_api_service.dart';
@@ -95,6 +99,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       final floating = VipCardsApiService.getCachedFloatingBanner();
       if (floating != null) {
         _safePrecache(floating['image_url']?.toString());
+      }
+
+      // 4. Precache Bottom Nav & Profile Menu Icons + first 10 cached Home Feed avatars
+      unawaited(LiveSyncService.instance.precacheButtonIcons(context));
+      unawaited(CustomerProfileIconService.precacheAllIcons(context));
+      final cachedFeed = ProfileApiService.getCachedHomeFeed();
+      if (cachedFeed.isNotEmpty) {
+        unawaited(CachedImageLoader.precacheUrls(
+          context,
+          cachedFeed.take(10).map((m) => m.avatarUrl),
+          limit: 10,
+          memCacheWidth: 480,
+        ));
       }
     } catch (_) {}
   }

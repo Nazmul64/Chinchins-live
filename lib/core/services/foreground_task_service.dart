@@ -36,8 +36,8 @@ class ForegroundTaskService {
       FlutterForegroundTask.init(
         androidNotificationOptions: AndroidNotificationOptions(
           channelId: 'chinchins_live_foreground_service',
-          channelName: 'Chinchins Live Calling Service',
-          channelDescription: 'Maintains live incoming call connection with VPS server',
+          channelName: 'Chinchins Live',
+          channelDescription: 'Chinchins Live',
           channelImportance: NotificationChannelImportance.LOW,
           priority: NotificationPriority.LOW,
         ),
@@ -68,8 +68,8 @@ class ForegroundTaskService {
       await FlutterForegroundTask.startService(
         serviceId: 256,
         serviceTypes: const [ForegroundServiceTypes.remoteMessaging],
-        notificationTitle: 'Chinchins Live Active',
-        notificationText: 'Connected to VPS calling & messaging server',
+        notificationTitle: 'Chinchins Live',
+        notificationText: '',
         callback: startForegroundCallback,
       );
       AppLogger.info('ForegroundTaskService', 'Foreground Service successfully started');
@@ -94,7 +94,7 @@ class ForegroundTaskService {
           if (isVideo) ForegroundServiceTypes.camera,
         ],
         notificationTitle: 'Chinchins Live',
-        notificationText: 'Call in progress',
+        notificationText: '',
         callback: startForegroundCallback,
       );
     } catch (e) {

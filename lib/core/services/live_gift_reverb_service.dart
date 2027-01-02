@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dart_pusher_channels/dart_pusher_channels.dart';
 import 'package:flutter/foundation.dart';
 import '../../config/app_config.dart';
+import '../../features/call/services/streaming_service.dart';
 import '../models/live_gift_event.dart';
 import '../models/group_room.dart';
 import '../utils/app_logger.dart';
@@ -45,6 +46,20 @@ class LiveGiftReverbService {
 
   /// Initialize and connect to Laravel Reverb WebSocket via dart_pusher_channels
   Future<void> init() async {
+    // 🛑 Strict Mutual Exclusivity: When Admin selects AGORA Cloud, Laravel Reverb / VPS WebSockets are 100% OFF.
+    if (StreamingService.cachedIsAgora) {
+      if (_pusherClient != null && !_pusherClient!.isDisposed) {
+        try {
+          await _pusherClient!.disconnect();
+          _pusherClient!.dispose();
+        } catch (_) {}
+        _pusherClient = null;
+      }
+      _isInitialized = false;
+      _isConnected = false;
+      return;
+    }
+
     if (_isInitialized && _pusherClient != null && !_pusherClient!.isDisposed) {
       return;
     }

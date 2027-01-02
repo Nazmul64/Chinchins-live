@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:dart_pusher_channels/dart_pusher_channels.dart';
 import '../../config/app_config.dart';
+import '../../features/call/services/streaming_service.dart';
 import '../utils/app_logger.dart';
 
 class SignalingService {
@@ -198,6 +199,14 @@ class SignalingService {
 
   Future<void> init(String userToken) async {
     _userToken = userToken;
+
+    // 🛑 Strict Mutual Exclusivity: When Admin selects AGORA Cloud, Laravel Reverb / VPS WebSockets are 100% OFF.
+    if (StreamingService.cachedIsAgora) {
+      if (_pusherClient != null && !_pusherClient!.isDisposed) {
+        await disconnect();
+      }
+      return;
+    }
 
     try {
       AppLogger.info('SignalingService', 'Initializing Reverb WebSockets client on VPS (${AppConfig.reverbHost})...');

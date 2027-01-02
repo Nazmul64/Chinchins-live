@@ -13,6 +13,7 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/models/model_profile.dart';
 import '../../../core/services/signaling_service.dart';
 import '../../../core/services/feature_permission_service.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
@@ -307,6 +308,14 @@ class LiveRoomScreen extends StatefulWidget {
     this.initialSessionData,
   });
 
+  /// Pause active Live Stream microphone & audio engine while a 1-to-1 private call is active.
+  static Future<void> pauseAudioForPrivateCall() =>
+      _LiveRoomScreenState.pauseAudioForPrivateCall();
+
+  /// Resume active Live Stream microphone & audio engine once the 1-to-1 private call ends.
+  static Future<void> resumeAudioAfterPrivateCall() =>
+      _LiveRoomScreenState.resumeAudioAfterPrivateCall();
+
   @override
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
 }
@@ -403,7 +412,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
   StreamSubscription? _likeSub;
   StreamSubscription? _viewerSub;
   Timer? _streamHealthTimer;
+  static Future<void> pauseAudioForPrivateCall() async {
+    try {
+      await _activeLiveInstance?._pauseForPrivateCall();
+    } catch (_) {}
+  }
+
+  static Future<void> resumeAudioAfterPrivateCall() async {
+    try {
+      await _activeLiveInstance?._resumeAfterPrivateCall();
+    } catch (_) {}
+  }
+
+  static _LiveRoomScreenState? _activeLiveInstance;
+
   bool _isExitingEndedStream = false;
+  bool _pausedForPrivateCall = false;
   Timer? _liveAjaxSyncTimer;
   int _lastLiveAjaxGiftId = 0;
   bool _liveAjaxPrimed = false;
@@ -411,7 +435,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   void _startLiveRoomAjaxSync() {
     _liveAjaxSyncTimer?.cancel();
-    _liveAjaxSyncTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _liveAjaxSyncTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) async {
       if (!mounted || _isExitingEndedStream) return;
       final data = await RealtimeAjaxService.pollLiveSync(
         liveId: _activeLiveId?.toString(),
@@ -473,19 +497,58 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
       if (!widget.isHost && data['is_ended'] == true && !_isExitingEndedStream) {
         _isExitingEndedStream = true;
+        _liveAjaxSyncTimer?.cancel();
+        try {
+          await _rtcEngine?.leaveChannel();
+          await _rtcEngine?.release();
+          _rtcEngine = null;
+        } catch (_) {}
+        try {
+          await _liveKitRoom?.disconnect();
+        } catch (_) {}
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Live broadcast has ended.'), duration: Duration(seconds: 2)),
           );
-          Navigator.of(context).maybePop();
+          Navigator.of(context).pop();
         }
       }
     });
   }
 
+  Future<void> _pauseForPrivateCall() async {
+    _pausedForPrivateCall = true;
+    // Agora Flutter SDK uses a singleton native RtcEngine on Android/iOS.
+    // Fully leave & release the live room engine so the 1-to-1 call gets clean mic & speaker audio!
+    if (_rtcEngine != null) {
+      try {
+        await _rtcEngine!.leaveChannel();
+        await _rtcEngine!.release();
+      } catch (_) {}
+      _rtcEngine = null;
+      _isAgoraReady = false;
+    }
+    try {
+      await _liveKitRoom?.localParticipant?.setMicrophoneEnabled(false);
+    } catch (_) {}
+  }
+
+  Future<void> _resumeAfterPrivateCall() async {
+    if (!_pausedForPrivateCall || !mounted) return;
+    _pausedForPrivateCall = false;
+    if (_rtcEngine == null && StreamingService.cachedIsAgora && !_isExitingEndedStream) {
+      await _initLiveRoom();
+      return;
+    }
+    try {
+      await _liveKitRoom?.localParticipant?.setMicrophoneEnabled(!_isAudioMuted);
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
+    _activeLiveInstance = this;
     try {
       WakelockPlus.enable();
     } catch (_) {}
@@ -576,6 +639,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
   @override
   void dispose() {
+    if (_activeLiveInstance == this) {
+      _activeLiveInstance = null;
+    }
     _liveAjaxSyncTimer?.cancel();
     try {
       ScaffoldMessenger.of(context).clearSnackBars();
@@ -952,7 +1018,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
 
       String liveKitToken = '';
       String liveKitUrl = 'wss://chinchins.live/livekit';
-      String agoraAppId = 'aab8b8f39d24490b8f4a13d7d792b95b';
+      String agoraAppId = StreamingService.cachedAgoraAppId;
       String agoraToken = '';
 
       if (widget.isHost) {
@@ -1006,12 +1072,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
               session['session']?['livekit']?['url']?.toString() ??
               liveKitUrl;
 
-          final agoraData = session['session']?['agora'] ?? session['agora'];
+          final agoraData = session['session']?['agora'] ?? session['agora'] ?? session['engine_credentials'];
           if (agoraData is Map) {
-            agoraAppId = agoraData['app_id']?.toString() ?? agoraAppId;
-            agoraToken = agoraData['token']?.toString() ?? '';
-            _myUid = agoraData['uid'] is int ? agoraData['uid'] : (int.tryParse(agoraData['uid']?.toString() ?? '') ?? _myUid);
+            final aId = (agoraData['agora_app_id'] ?? agoraData['app_id'])?.toString().trim() ?? '';
+            if (aId.isNotEmpty) agoraAppId = aId;
+            final aTok = (agoraData['agora_token'] ?? agoraData['rtc_token'] ?? agoraData['token'])?.toString().trim() ?? '';
+            if (aTok.isNotEmpty) agoraToken = aTok;
+            _myUid = agoraData['agora_uid'] is int
+                ? agoraData['agora_uid']
+                : (agoraData['uid'] is int
+                    ? agoraData['uid']
+                    : (int.tryParse('${agoraData['agora_uid'] ?? agoraData['uid'] ?? ''}') ?? _myUid));
           }
+          final topAppId = (session['agora_app_id'] ?? session['app_id'])?.toString().trim() ?? '';
+          if (topAppId.isNotEmpty) agoraAppId = topAppId;
+          final topAgoraTok = (session['agora_token'] ?? session['rtc_token'])?.toString().trim() ?? '';
+          if (topAgoraTok.isNotEmpty) agoraToken = topAgoraTok;
+          final topUid = int.tryParse('${session['agora_uid'] ?? session['uid'] ?? ''}');
+          if (topUid != null && topUid > 0) _myUid = topUid;
         }
       } else {
         // 2. Audience joins live broadcast
@@ -1037,17 +1115,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
             joinData['session']?['livekit']?['url']?.toString() ??
             liveKitUrl;
 
-        final agoraData = joinData['session']?['agora'] ?? joinData['agora'];
+        final agoraData = joinData['session']?['agora'] ?? joinData['agora'] ?? joinData['engine_credentials'];
         if (agoraData is Map) {
-          agoraAppId = agoraData['app_id']?.toString() ?? agoraAppId;
-          agoraToken = agoraData['token']?.toString() ?? '';
-          _myUid = agoraData['uid'] is int ? agoraData['uid'] : (int.tryParse(agoraData['uid']?.toString() ?? '') ?? _myUid);
+          final aId = (agoraData['agora_app_id'] ?? agoraData['app_id'])?.toString().trim() ?? '';
+          if (aId.isNotEmpty) agoraAppId = aId;
+          final aTok = (agoraData['agora_token'] ?? agoraData['rtc_token'] ?? agoraData['token'])?.toString().trim() ?? '';
+          if (aTok.isNotEmpty) agoraToken = aTok;
+          _myUid = agoraData['agora_uid'] is int
+              ? agoraData['agora_uid']
+              : (agoraData['uid'] is int
+                  ? agoraData['uid']
+                  : (int.tryParse('${agoraData['agora_uid'] ?? agoraData['uid'] ?? ''}') ?? _myUid));
         }
+        final topJoinAppId = (joinData['agora_app_id'] ?? joinData['app_id'])?.toString().trim() ?? '';
+        if (topJoinAppId.isNotEmpty) agoraAppId = topJoinAppId;
+        final topJoinAgoraTok = (joinData['agora_token'] ?? joinData['rtc_token'])?.toString().trim() ?? '';
+        if (topJoinAgoraTok.isNotEmpty) agoraToken = topJoinAgoraTok;
+        final topJoinUid = int.tryParse('${joinData['agora_uid'] ?? joinData['uid'] ?? ''}');
+        if (topJoinUid != null && topJoinUid > 0) _myUid = topJoinUid;
       }
 
       // Fetch RTC token from POST /api/live/get-token (Agora is default when enabled)
-      bool useAgoraEngine = StreamingService.cachedIsAgora || agoraToken.isNotEmpty;
-      if (agoraToken.isEmpty && liveKitToken.isEmpty) {
+      bool useAgoraEngine = StreamingService.cachedIsAgora;
+      if ((useAgoraEngine && (agoraToken.isEmpty || agoraAppId.isEmpty)) || (!useAgoraEngine && liveKitToken.isEmpty)) {
         final queryRoom = _activeChannelName.isNotEmpty
             ? _activeChannelName
             : (widget.channelName ?? widget.host.id.toString());
@@ -4216,21 +4306,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                   onGiftSent: (anim) => _giftAnimKey.currentState?.playGiftAnimation(anim),
                 );
               },
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF7C4DFF), Color(0xFFEC4899)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.5), blurRadius: 8),
-                  ],
-                ),
-                child: const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 23),
+              child: ValueListenableBuilder<Map<String, String?>>(
+                valueListenable: LiveSyncService.instance.appButtonsNotifier,
+                builder: (context, buttons, _) {
+                  final customGiftIcon = (buttons['call_gift'] ?? '').trim();
+                  return Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: customGiftIcon.isEmpty
+                          ? const LinearGradient(
+                              colors: [Color(0xFF7C4DFF), Color(0xFFEC4899)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            )
+                          : null,
+                      boxShadow: [
+                        BoxShadow(color: const Color(0xFF9333EA).withValues(alpha: 0.5), blurRadius: 8),
+                      ],
+                    ),
+                    child: customGiftIcon.isNotEmpty
+                        ? ClipOval(
+                            child: CachedImageLoader(
+                              imageUrl: customGiftIcon,
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        : const Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 23),
+                  );
+                },
               ),
             ),
             const SizedBox(width: 10),

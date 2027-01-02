@@ -29,13 +29,14 @@ void main() async {
   await FastApiClient.init();
   await LocalVault.init();
   await CustomerProfileIconService.init();
+  await LiveSyncService.instance.init();
 
-  // ⚡ Fast In-Memory Static Data Pre-fetching (Staggered so Home Feed gets 100% network priority on boot)
-  Future.delayed(const Duration(milliseconds: 1800), () {
-    AppCacheService.prefetchAllStaticData();
-    CustomerProfileIconService.syncIconsBackground();
-  });
+  // Start real-time sync & profile icons sync immediately (no 1.8s delay)
   LiveSyncService.instance.start();
+  CustomerProfileIconService.syncIconsBackground();
+  Future.delayed(const Duration(milliseconds: 1200), () {
+    AppCacheService.prefetchAllStaticData();
+  });
 
   // Allow screenshots and screen recording
   await ScreenProtectionService.instance.allowScreenshots();

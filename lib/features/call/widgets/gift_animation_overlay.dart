@@ -122,6 +122,7 @@ class GiftAnimationOverlayState extends State<GiftAnimationOverlay> with TickerP
 
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.of(context).size;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -134,11 +135,35 @@ class GiftAnimationOverlayState extends State<GiftAnimationOverlay> with TickerP
                 builder: (context, child) {
                   return FadeTransition(
                     opacity: _opacityAnimation,
-                    child: Center(
-                      child: ScaleTransition(
-                        scale: _scaleAnimation,
-                        child: _buildGiftBanner(_currentGift!),
-                      ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // 1. FULL-SCREEN Gift Animation (Video / SVGA / Lottie / Image — edge-to-edge, NO grey box!)
+                        if (_currentGift!.giftIconUrl != null && _currentGift!.giftIconUrl!.isNotEmpty)
+                          Positioned.fill(
+                            child: _buildFullScreenGiftVisual(_currentGift!.giftIconUrl!, screenSize),
+                          )
+                        else
+                          Center(
+                            child: ScaleTransition(
+                              scale: _scaleAnimation,
+                              child: Text(
+                                _currentGift!.giftEmoji,
+                                style: const TextStyle(fontSize: 120),
+                              ),
+                            ),
+                          ),
+
+                        // 2. Top Live Gift Ticker Banner (matching Admin Live Gift Ticker design!)
+                        Positioned(
+                          top: MediaQuery.of(context).padding.top + 62,
+                          left: 14,
+                          right: 14,
+                          child: Center(
+                            child: _buildTopGiftTickerBanner(_currentGift!),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -155,159 +180,112 @@ class GiftAnimationOverlayState extends State<GiftAnimationOverlay> with TickerP
     return l.endsWith('.mp4') || l.endsWith('.webm') || l.endsWith('.mov') || l.endsWith('.m4v');
   }
 
-  Widget _buildGiftVisual(String rawUrl) {
+  Widget _buildFullScreenGiftVisual(String rawUrl, Size screenSize) {
     final clean = CachedImageLoader.normalize(rawUrl);
+    final maxDim = screenSize.width > screenSize.height ? screenSize.width : screenSize.height;
     if (_isVideoUrl(clean)) {
-      return SizedBox(
-        width: 170,
-        height: 170,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: buildAnimatedVideoFrameOverlay(clean, size: 170, scale: 1.06),
+      return Center(
+        child: SizedBox(
+          width: screenSize.width,
+          height: screenSize.height,
+          child: buildAnimatedVideoFrameOverlay(clean, size: maxDim, scale: 1.0),
         ),
       );
     }
     if (isGiftPlayerFormat(clean)) {
       return SizedBox(
-        width: 170,
-        height: 170,
-        child: buildGiftPlayerAssetView(clean, width: 170, height: 170, loops: 0),
+        width: screenSize.width,
+        height: screenSize.height,
+        child: buildGiftPlayerAssetView(
+          clean,
+          width: screenSize.width,
+          height: screenSize.height,
+          loops: 0,
+        ),
       );
     }
     return CachedImageLoader(
       imageUrl: clean,
-      width: 170,
-      height: 170,
+      width: screenSize.width,
+      height: screenSize.height,
       fit: BoxFit.contain,
     );
   }
 
-  Widget _buildGiftBanner(ActiveGiftAnimation gift) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Huge High-Motion Visual Icon (Tiger, Sports Car, Dragon, Palace, Crown)
-        if (gift.giftIconUrl != null && gift.giftIconUrl!.isNotEmpty)
+  Widget _buildTopGiftTickerBanner(ActiveGiftAnimation gift) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFE11D48), Color(0xFFF97316), Color(0xFFEF4444)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFFFFD54F), width: 1.6),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE11D48).withValues(alpha: 0.55),
+            blurRadius: 16,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Container(
-            width: 170,
-            height: 170,
-            margin: const EdgeInsets.only(bottom: 12),
+            width: 28,
+            height: 28,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFFF007F).withValues(alpha: 0.6),
-                  blurRadius: 40,
-                  spreadRadius: 8,
-                ),
-                BoxShadow(
-                  color: const Color(0xFFFFD700).withValues(alpha: 0.5),
-                  blurRadius: 30,
-                  spreadRadius: 4,
-                ),
-              ],
+              color: Colors.black.withValues(alpha: 0.35),
+              border: Border.all(color: const Color(0xFFFFD54F), width: 1.2),
             ),
-            child: _buildGiftVisual(gift.giftIconUrl!),
-          ),
-
-        // Luxury Particle Glow Container
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF8E2DE2), Color(0xFF4A00E0), Color(0xFFFF007F)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+            child: const Center(
+              child: Icon(Icons.card_giftcard_rounded, color: Color(0xFFFFD54F), size: 15),
             ),
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: const Color(0xFFFFD700), width: 2.5),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFFF007F).withValues(alpha: 0.6),
-                blurRadius: 30,
-                spreadRadius: 8,
-              ),
-              BoxShadow(
-                color: const Color(0xFFFFD700).withValues(alpha: 0.4),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
-            ],
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (gift.giftIconUrl == null || gift.giftIconUrl!.isEmpty) ...[
-                Text(
-                  gift.giftEmoji,
-                  style: const TextStyle(fontSize: 48),
-                ),
-                const SizedBox(width: 12),
-              ],
-
-              // Sender and Gift Info
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(width: 8),
+          Flexible(
+            child: RichText(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: const TextStyle(fontSize: 12.5, color: Colors.white, fontWeight: FontWeight.w700),
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.stars_rounded, color: Color(0xFFFFD700), size: 18),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${gift.senderName} sent',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  TextSpan(
+                    text: gift.senderName,
+                    style: const TextStyle(color: Color(0xFFFFF176), fontWeight: FontWeight.w900),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    gift.giftName,
-                    style: const TextStyle(
-                      color: Color(0xFFFFD700),
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                  Text(
-                    '${gift.coins} Coins 💎',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  const TextSpan(text: ' Sent '),
+                  TextSpan(
+                    text: gift.giftName,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
                   ),
                 ],
               ),
-              if (gift.combo > 1) ...[
-                const SizedBox(width: 14),
-                // Combo Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFD700),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    'x${gift.combo}',
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '×${gift.combo > 0 ? gift.combo : 1}',
+              style: const TextStyle(
+                color: Color(0xFFFFD54F),
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

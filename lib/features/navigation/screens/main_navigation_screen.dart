@@ -21,6 +21,8 @@ import '../../call/services/call_api_service.dart';
 import '../../call/services/call_sound_manager.dart';
 import '../../chat/services/chat_api_service.dart';
 import '../../call/screens/go_live_screen.dart';
+import '../../call/screens/smart_host_calling_screen.dart';
+import '../../call/services/smart_host_call_service.dart';
 import '../../call/services/streaming_service.dart';
 import '../../social/screens/social_feed_screen.dart';
 import '../../rewards/services/daily_rewards_api_service.dart';
@@ -75,6 +77,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _initAppServices() {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Precache nav & profile icons immediately without blocking Home Feed
+      unawaited(LiveSyncService.instance.precacheButtonIcons(context));
+
+      // Stagger secondary background services slightly so Home Feed images get 100% network priority
+      await Future.delayed(const Duration(milliseconds: 900));
+      if (!mounted) return;
+
       // 1. Fetch live remote configurations & feature toggles & call/ringtone settings
       await RemoteConfigService.instance.fetchRemoteConfig();
       await CallApiService.getCallSettings();
@@ -241,8 +250,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   /// Keep user presence online so incoming calls can be routed reliably
   void _startUserHeartbeat() {
     CallApiService.sendHeartbeat(status: 'online', deviceType: 'android');
+    unawaited(SmartHostCallService.updatePresence(isOnline: true, availability: 'available'));
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       CallApiService.sendHeartbeat(status: 'online', deviceType: 'android');
+      unawaited(SmartHostCallService.updatePresence(
+        isOnline: true,
+        availability: StreamingService.isCallActive ? 'busy' : 'available',
+      ));
     });
   }
 
@@ -526,7 +540,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                 imageUrl: CachedImageLoader.normalize(goLiveUrl),
                                 width: 48,
                                 height: 48,
+                                memCacheWidth: 128,
                                 fit: BoxFit.contain,
+                                placeholder: Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [navActive, LiveSyncService.instance.colorToken('button_end_color') ?? const Color(0xFFFF007F)],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                  ),
+                                  child: const Center(
+                                    child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                                  ),
+                                ),
                               ),
                             )
                           : Container(
@@ -570,7 +600,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                     imageUrl: CachedImageLoader.normalize(inboxUrl),
                                     width: 24,
                                     height: 24,
+                                    memCacheWidth: 96,
                                     fit: BoxFit.contain,
+                                    placeholder: Icon(
+                                      _currentIndex == 2 ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                                      color: _currentIndex == 2 ? navActive : navText,
+                                      size: 22,
+                                    ),
                                   )
                                 else
                                   Icon(
@@ -667,6 +703,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 },
               ),
               ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFFEC4899), child: Icon(Icons.phone_in_talk_rounded, color: Colors.white)),
+                title: const Text('Smart Host Calling (Free Trial)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                subtitle: const Text('Discover available users & start direct or random video calls', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SmartHostCallingScreen()));
+                },
+              ),
+              ListTile(
                 leading: const CircleAvatar(backgroundColor: Color(0xFF9333EA), child: Icon(Icons.movie_creation_rounded, color: Colors.white)),
                 title: const Text('Upload Short Video (Reels)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                 subtitle: const Text('Post a TikTok-style short video with Like, Comment & Share', style: TextStyle(color: Colors.white60, fontSize: 12)),
@@ -724,7 +769,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 imageUrl: CachedImageLoader.normalize(customUrl),
                 width: 24,
                 height: 24,
+                memCacheWidth: 96,
                 fit: BoxFit.contain,
+                placeholder: Icon(
+                  isSelected ? icon : unselectedIcon,
+                  color: isSelected ? activeColor : inactiveColor,
+                  size: 22,
+                ),
               )
             else
               Icon(
