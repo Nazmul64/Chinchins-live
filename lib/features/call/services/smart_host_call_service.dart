@@ -244,13 +244,17 @@ class SmartHostCallService {
     return {'success': false, 'message': 'Snapshot upload failed'};
   }
 
-  /// Fetch dynamic Background Host Promotional Carousel for In-Call Recharge Overlay
-  static Future<Map<String, dynamic>> getHostCarousel({int? campaignId, int? excludeHostId}) async {
+  /// Fetch existing Profile Gallery images of ONLY the SAME Host in the active Call Session
+  static Future<Map<String, dynamic>> getHostGalleryForCall({
+    required int hostId,
+    int? callSessionId,
+  }) async {
     try {
       final params = <String, String>{};
-      if (campaignId != null) params['campaign_id'] = '$campaignId';
-      if (excludeHostId != null) params['exclude_host_id'] = '$excludeHostId';
-      final uri = Uri.parse('${ApiConstants.baseUrl}/hosts/carousel')
+      if (callSessionId != null && callSessionId > 0) {
+        params['call_session_id'] = '$callSessionId';
+      }
+      final uri = Uri.parse('${ApiConstants.baseUrl}/hosts/$hostId/gallery')
           .replace(queryParameters: params.isNotEmpty ? params : null);
       final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
@@ -260,7 +264,15 @@ class SmartHostCallService {
         }
       }
     } catch (_) {}
-    return {'enabled': true, 'auto_slide': true, 'slide_duration_ms': 3500, 'animation_type': 'fade', 'items': []};
+    return {
+      'enabled': true,
+      'auto_slide': true,
+      'loop': true,
+      'slide_duration_ms': 3500,
+      'animation_type': 'fade',
+      'overlay_opacity': 0.55,
+      'images': <String>[],
+    };
   }
 
   /// Continue an ALREADY ACTIVE call into Paid Mode after verified Recharge

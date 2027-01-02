@@ -7,12 +7,12 @@ import '../../wallet/services/wallet_api_service.dart';
 import '../../wallet/widgets/in_call_recharge_gems_sheet.dart';
 import '../services/smart_host_call_service.dart';
 
-/// MODULE 06, 07, 08, 09, 10: In-Call Promotional Recharge Overlay
-/// - Renders OVER the active Video Call Screen (never navigates away before decision)
-/// - Background Layer: Dynamic auto-sliding Host Promotional Carousel (strictly separate from active Call Host!)
-/// - Foreground Layer: Dynamic Coin Packages from Laravel, Current Balance, Continue Button & X Button
-/// - X Button: Ends the ENTIRE Video Call cleanly and navigates User to Home Screen
-/// - Continue -> Recharge Success: Calls POST /api/smart-calls/{id}/continue and resumes Paid Mode if call still active
+/// In-Call Recharge Overlay with Host's Existing Profile Gallery Slideshow
+/// - Single Source of Truth: Displays ONLY the existing Gallery Images of the SAME Host (`activeHost`)
+///   who initiated the current Video Call (`GET /api/hosts/{host_id}/gallery?call_session_id={id}`)
+/// - Preloads next gallery image for smooth transitions; static if only 1 image; falls back to Host avatar if 0
+/// - X Button: Stops slideshow, terminates ENTIRE Video Call, and returns User to Home Screen
+/// - Continue -> Recharge Success: Stops slideshow, verifies active session, and resumes Paid Calling
 class InCallPromotionalRechargeOverlay extends StatefulWidget {
   final ModelProfile activeHost;
   final int? callSessionId;
@@ -62,71 +62,125 @@ class InCallPromotionalRechargeOverlay extends StatefulWidget {
 }
 
 class _InCallPromotionalRechargeOverlayState extends State<InCallPromotionalRechargeOverlay> {
-  List<Map<String, dynamic>> _carouselItems = [];
+  List<String> _galleryImages = [];
   List<Map<String, dynamic>> _packages = [];
   int _selectedPackageIdx = 0;
-  int _carouselIndex = 0;
-  bool _carouselAutoSlide = true;
+  int _slideIndex = 0;
+  bool _slideshowEnabled = true;
+  bool _autoSlide = true;
+  bool _loop = true;
   int _slideDurationMs = 3500;
   String _animationType = 'fade';
+  double _overlayOpacity = 0.55;
   bool _isTerminating = false;
   bool _isRecharging = false;
   late int _currentGems;
-  Timer? _carouselTimer;
+  Timer? _slideshowTimer;
 
   @override
   void initState() {
     super.initState();
     _currentGems = widget.userGems;
+    // Immediately seed with activeHost's already-known gallery or avatar (0ms instant background)
+    final initial = widget.activeHost.galleryUrls.where((u) => u.trim().isNotEmpty).toList();
+    if (initial.isNotEmpty) {
+      _galleryImages = initial;
+    } else if (widget.activeHost.avatarUrl.trim().isNotEmpty) {
+      _galleryImages = [widget.activeHost.avatarUrl.trim()];
+    }
     _loadDynamicData();
   }
 
   @override
   void dispose() {
-    _carouselTimer?.cancel();
+    _stopSlideshow();
     super.dispose();
   }
 
+  void _stopSlideshow() {
+    _slideshowTimer?.cancel();
+    _slideshowTimer = null;
+  }
+
+  void _preloadNextImage() {
+    if (!mounted || _galleryImages.length <= 1) return;
+    final nextIdx = (_slideIndex + 1) % _galleryImages.length;
+    unawaited(CachedImageLoader.precacheUrls(
+      context,
+      [_galleryImages[nextIdx]],
+      limit: 1,
+      memCacheWidth: 720,
+    ));
+  }
+
   Future<void> _loadDynamicData() async {
-    final excludeId = int.tryParse(widget.activeHost.id);
+    final hostId = int.tryParse(widget.activeHost.id) ?? 0;
     final results = await Future.wait([
-      SmartHostCallService.getHostCarousel(excludeHostId: excludeId),
+      if (hostId > 0)
+        SmartHostCallService.getHostGalleryForCall(
+          hostId: hostId,
+          callSessionId: widget.callSessionId,
+        )
+      else
+        Future.value(<String, dynamic>{}),
       WalletApiService.getCoinPackages(),
     ]);
     if (!mounted) return;
 
-    final carousel = results[0] as Map<String, dynamic>;
-    final rawItems = (carousel['items'] is List)
-        ? (carousel['items'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
-        : <Map<String, dynamic>>[];
+    final galleryData = results[0] as Map<String, dynamic>;
+    final fetchedImages = (galleryData['images'] is List)
+        ? (galleryData['images'] as List).map((e) => e.toString().trim()).where((u) => u.isNotEmpty).toList()
+        : <String>[];
 
     final pkgs = (results[1] is List)
         ? (results[1] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
         : <Map<String, dynamic>>[];
 
     setState(() {
-      _carouselItems = rawItems;
-      _carouselAutoSlide = carousel['auto_slide'] != false;
-      _slideDurationMs = int.tryParse('${carousel['slide_duration_ms'] ?? 3500}') ?? 3500;
-      _animationType = (carousel['animation_type'] ?? 'fade').toString();
+      if (fetchedImages.isNotEmpty) {
+        _galleryImages = fetchedImages;
+      } else if (_galleryImages.isEmpty && widget.activeHost.avatarUrl.trim().isNotEmpty) {
+        _galleryImages = [widget.activeHost.avatarUrl.trim()];
+      }
+      _slideshowEnabled = galleryData['enabled'] != false;
+      _autoSlide = galleryData['auto_slide'] != false;
+      _loop = galleryData['loop'] != false;
+      _slideDurationMs = int.tryParse('${galleryData['slide_duration_ms'] ?? 3500}') ?? 3500;
+      _animationType = (galleryData['animation_type'] ?? 'fade').toString();
+      _overlayOpacity = double.tryParse('${galleryData['overlay_opacity'] ?? 0.55}') ?? 0.55;
       _packages = pkgs;
     });
 
-    if (_carouselAutoSlide && _carouselItems.length > 1) {
-      _carouselTimer?.cancel();
-      _carouselTimer = Timer.periodic(Duration(milliseconds: _slideDurationMs.clamp(1500, 12000)), (_) {
-        if (!mounted || _carouselItems.isEmpty) return;
-        setState(() {
-          _carouselIndex = (_carouselIndex + 1) % _carouselItems.length;
-        });
+    _preloadNextImage();
+
+    // Only animate/slide when enabled and there are 2+ eligible gallery images of this Host
+    if (_slideshowEnabled && _autoSlide && _galleryImages.length > 1) {
+      _stopSlideshow();
+      _slideshowTimer = Timer.periodic(Duration(milliseconds: _slideDurationMs.clamp(1500, 12000)), (_) {
+        if (!mounted || _galleryImages.length <= 1) {
+          _stopSlideshow();
+          return;
+        }
+        final next = _slideIndex + 1;
+        if (next >= _galleryImages.length) {
+          if (!_loop) {
+            _stopSlideshow();
+            return;
+          }
+          setState(() => _slideIndex = 0);
+        } else {
+          setState(() => _slideIndex = next);
+        }
+        _preloadNextImage();
       });
     }
   }
 
-  /// X Button: Strictly terminates the ENTIRE Video Call and returns User to Home Screen!
+  /// X Button: Strictly stops slideshow, terminates ENTIRE Video Call, and returns User to Home Screen!
   Future<void> _handlePressCloseX() async {
     if (_isTerminating) return;
     setState(() => _isTerminating = true);
+    _stopSlideshow();
 
     if (widget.callSessionId != null && widget.callSessionId! > 0) {
       await SmartHostCallService.endCall(
@@ -200,6 +254,7 @@ class _InCallPromotionalRechargeOverlayState extends State<InCallPromotionalRech
         }
 
         if (!mounted) return;
+        _stopSlideshow();
         Navigator.of(context).pop(); // Close overlay
         widget.onContinuePaidCall(addedGems); // Resume Paid Calling on existing active call
       },
@@ -212,9 +267,10 @@ class _InCallPromotionalRechargeOverlayState extends State<InCallPromotionalRech
 
   @override
   Widget build(BuildContext context) {
-    final activePromoItem = _carouselItems.isNotEmpty ? _carouselItems[_carouselIndex % _carouselItems.length] : null;
-    final bgImageUrl = activePromoItem?['profile_image']?.toString() ?? widget.activeHost.avatarUrl;
-    final promoMessage = activePromoItem?['promotional_message']?.toString() ?? 'Recharge & call me!';
+    final bgImageUrl = (_slideshowEnabled && _galleryImages.isNotEmpty)
+        ? _galleryImages[_slideIndex % _galleryImages.length]
+        : widget.activeHost.avatarUrl;
+    final promoMessage = 'Recharge & keep talking with ${widget.activeHost.name}!';
 
     return PopScope(
       canPop: false,
@@ -226,9 +282,9 @@ class _InCallPromotionalRechargeOverlayState extends State<InCallPromotionalRech
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // BACKGROUND LAYER: Dynamic Auto-Sliding Host Promotional Carousel (Strictly UI-only, never changes active Call Host!)
+            // BACKGROUND LAYER: Current Calling Host's OWN Existing Profile Gallery Slideshow
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 500),
+              duration: _galleryImages.length > 1 ? const Duration(milliseconds: 500) : Duration.zero,
               transitionBuilder: (child, anim) {
                 if (_animationType == 'scale') {
                   return ScaleTransition(scale: Tween(begin: 1.04, end: 1.0).animate(anim), child: FadeTransition(opacity: anim, child: child));
@@ -245,15 +301,15 @@ class _InCallPromotionalRechargeOverlayState extends State<InCallPromotionalRech
               ),
             ),
 
-            // Darkened Blur Scrim over Background Carousel
+            // Darkened Blur Scrim over Host Gallery Slideshow
             BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
               child: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      Colors.black.withValues(alpha: 0.45),
-                      const Color(0xFF100B1C).withValues(alpha: 0.88),
+                      Colors.black.withValues(alpha: _overlayOpacity.clamp(0.25, 0.85)),
+                      const Color(0xFF100B1C).withValues(alpha: 0.86),
                       const Color(0xFF0A0714).withValues(alpha: 0.96),
                     ],
                     begin: Alignment.topCenter,
