@@ -10,6 +10,12 @@ class BagApiService {
   static BagInventoryData? _cachedInventory;
   static List<BagStoreItem>? _cachedStoreCatalog;
 
+  /// Clear in-memory caches so real-time sync fetches fresh DB data immediately
+  static void clearCache() {
+    _cachedInventory = null;
+    _cachedStoreCatalog = null;
+  }
+
   /// Synchronously retrieve cached bag inventory in 0.00ms
   static BagInventoryData getCachedInventorySync([String category = 'all', String status = 'all']) {
     if (_cachedInventory != null) return _cachedInventory!;
@@ -38,11 +44,13 @@ class BagApiService {
       return _cachedInventory!;
     }
 
-    final localCached = await FastApiClient.getCached(ApiConstants.bag, queryParams);
-    if (localCached is Map && localCached['status'] == true) {
-      _cachedInventory = BagInventoryData.fromJson(Map<String, dynamic>.from(localCached));
-      _syncBagInventoryInBackground(queryParams);
-      return _cachedInventory!;
+    if (!forceRefresh) {
+      final localCached = await FastApiClient.getCached(ApiConstants.bag, queryParams);
+      if (localCached is Map && localCached['status'] == true) {
+        _cachedInventory = BagInventoryData.fromJson(Map<String, dynamic>.from(localCached));
+        _syncBagInventoryInBackground(queryParams);
+        return _cachedInventory!;
+      }
     }
 
     final liveData = await _syncBagInventoryInBackground(queryParams);
@@ -85,38 +93,36 @@ class BagApiService {
     return _cachedInventory;
   }
 
-  /// 2. Fetch Store Catalog
+  /// 2. Fetch Store Catalog (100% Real Database Driven — Zero Hardcoded Demo Items)
   static Future<List<BagStoreItem>> getStoreCatalog({
     String category = 'all',
+    String sort = 'default',
     bool forceRefresh = false,
   }) async {
     final queryParams = <String, dynamic>{
       if (category != 'all') 'category': category,
+      if (sort != 'default') 'sort': sort,
     };
 
-    if (!forceRefresh && _cachedStoreCatalog != null && _cachedStoreCatalog!.isNotEmpty) {
+    if (!forceRefresh && sort == 'default' && _cachedStoreCatalog != null && _cachedStoreCatalog!.isNotEmpty) {
       _syncStoreCatalogInBackground(queryParams);
       return _filterCatalog(_cachedStoreCatalog!, category);
     }
 
-    final localCached = await FastApiClient.getCached(ApiConstants.bagStore, queryParams);
-    if (localCached is Map && localCached['status'] == true) {
-      final root = (localCached['data'] is Map) ? localCached['data'] as Map : localCached;
-      final rawList = root['items'] is List ? root['items'] as List : (localCached['items'] is List ? localCached['items'] as List : []);
-      if (rawList.isNotEmpty) {
+    if (!forceRefresh) {
+      final localCached = await FastApiClient.getCached(ApiConstants.bagStore, queryParams);
+      if (localCached is Map && localCached['status'] == true) {
+        final root = (localCached['data'] is Map) ? localCached['data'] as Map : localCached;
+        final rawList = root['items'] is List ? root['items'] as List : (localCached['items'] is List ? localCached['items'] as List : []);
         final items = rawList.whereType<Map<String, dynamic>>().map((i) => BagStoreItem.fromJson(i)).toList();
-        _cachedStoreCatalog = items;
+        if (sort == 'default') _cachedStoreCatalog = items;
         _syncStoreCatalogInBackground(queryParams);
         return _filterCatalog(items, category);
       }
     }
 
     final liveCatalog = await _syncStoreCatalogInBackground(queryParams);
-    if (liveCatalog.isNotEmpty) {
-      return _filterCatalog(liveCatalog, category);
-    }
-
-    return _filterCatalog(_getDefaultStoreCatalog(), category);
+    return _filterCatalog(liveCatalog, category);
   }
 
   static List<BagStoreItem> _filterCatalog(List<BagStoreItem> list, String category) {
@@ -228,7 +234,7 @@ class BagApiService {
 
       final decoded = jsonDecode(response.body);
       if (decoded is Map) {
-        final success = response.statusCode == 200 || decoded['status'] == true;
+        final success = response.statusCode == 200 && decoded['status'] == true;
         if (success) {
           _cachedInventory = null;
         }
@@ -271,15 +277,15 @@ class BagApiService {
 
       final decoded = jsonDecode(response.body);
       if (decoded is Map) {
-        if (response.statusCode == 200 || decoded['status'] == true) {
+        if (response.statusCode == 200 && decoded['status'] == true) {
           _cachedInventory = null;
           return {
             'success': true,
             'message': decoded['message'] ?? 'Action successful!',
             'action': decoded['action'] ?? 'equipped',
             'category': decoded['category'],
-            'new_balance': decoded['new_balance'],
-            'coins_added': decoded['coins_added'],
+            'new_balance': decoded['data']?['new_coins_balance'] ?? decoded['new_balance'],
+            'coins_added': decoded['data']?['credited_coins'] ?? decoded['coins_added'],
           };
         } else {
           return {
@@ -319,7 +325,7 @@ class BagApiService {
 
       final decoded = jsonDecode(response.body);
       if (decoded is Map) {
-        if (response.statusCode == 200 || decoded['status'] == true) {
+        if (response.statusCode == 200 && decoded['status'] == true) {
           _cachedInventory = null;
           return {'success': true, 'message': decoded['message'] ?? 'Item unequipped.'};
         }
@@ -330,15 +336,20 @@ class BagApiService {
     return {'success': false, 'message': 'Failed to unequip item.'};
   }
 
-  /// 7. Purchase Item from Store
+  /// 7. Purchase Item from Store (Idempotent, Server-Authoritative)
   static Future<Map<String, dynamic>> purchaseItem(int itemId, {int quantity = 1}) async {
     try {
       final token = await AuthApiService.getToken();
+      final savedUser = await AuthApiService.getSavedUser();
+      final userId = savedUser?['id']?.toString() ?? savedUser?['account_id']?.toString();
+      final requestId = 'BAG-${DateTime.now().millisecondsSinceEpoch}-$itemId-$quantity';
+
       final url = Uri.parse(ApiConstants.bagPurchase);
       final headers = <String, String>{
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
+        if (userId != null) 'X-User-Id': userId,
       };
 
       final response = await http
@@ -349,20 +360,22 @@ class BagApiService {
               'bag_item_id': itemId,
               'item_id': itemId,
               'quantity': quantity,
+              'request_id': requestId,
             }),
           )
           .timeout(const Duration(seconds: 10));
 
       final decoded = jsonDecode(response.body);
       if (decoded is Map) {
-        if (response.statusCode == 200 || decoded['status'] == true) {
+        if (response.statusCode == 200 && decoded['status'] == true) {
           _cachedInventory = null;
           return {
             'success': true,
             'message': decoded['message'] ?? 'Purchased successfully! Added to your bag.',
             'new_balance': decoded['data']?['new_coins_balance'] ?? decoded['new_balance'],
+            'category': decoded['data']?['category'],
           };
-        } else if (response.statusCode == 402 || decoded['code'] == 'INSUFFICIENT_FUNDS') {
+        } else if (response.statusCode == 402 || decoded['code'] == 'INSUFFICIENT_FUNDS' || decoded['redirect_to_deposit'] == true) {
           return {
             'success': false,
             'is_insufficient': true,
@@ -385,7 +398,7 @@ class BagApiService {
     };
   }
 
-  /// Default mock inventory fallback
+  /// Empty inventory fallback (no hardcoded items)
   static BagInventoryData _getDefaultInventoryData(String category, String status) {
     return const BagInventoryData(
       activeCategory: 'all',
@@ -401,156 +414,5 @@ class BagApiService {
       counts: {'unused': 0, 'used': 0, 'expired': 0, 'total': 0},
       items: [],
     );
-  }
-
-  /// Default store catalog fallback (Clean 11 Items matching all 6 categories with production SVGs)
-  static List<BagStoreItem> _getDefaultStoreCatalog() {
-    return const [
-      // 1. Coupon (কুপন)
-      BagStoreItem(
-        id: 1,
-        name: '50% Off Recharge Coupon',
-        category: 'coupon',
-        categoryName: 'Coupon',
-        priceCoins: 0,
-        formattedPrice: 'Free',
-        couponCoins: 0,
-        badge: '50% OFF',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/coupon_sale_yellow.svg',
-        daysValid: 7,
-        durationText: '7 Days',
-        description: 'Gives 50% extra gems on next diamond purchase.',
-      ),
-      BagStoreItem(
-        id: 2,
-        name: 'Mega Sale 500 Coin Voucher',
-        category: 'coupon',
-        categoryName: 'Coupon',
-        priceCoins: 300,
-        formattedPrice: '300 Gems',
-        couponCoins: 500,
-        badge: 'SALE',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/coupon_sale_yellow.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-        description: 'Instantly redeems for 500 coins in wallet.',
-      ),
-
-      // 2. Avatar frame (এভাটার ফ্রেম)
-      BagStoreItem(
-        id: 3,
-        name: 'Royal Amethyst Frame',
-        category: 'avatar_frame',
-        categoryName: 'Avatar frame',
-        priceCoins: 1500,
-        formattedPrice: '1,500 Gems',
-        badge: 'POPULAR',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/frame_royal_amethyst.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-      BagStoreItem(
-        id: 4,
-        name: 'Royal Cyber Neon Frame',
-        category: 'avatar_frame',
-        categoryName: 'Avatar frame',
-        priceCoins: 2500,
-        formattedPrice: '2,500 Gems',
-        badge: 'HOT',
-        imageUrl: 'https://chinchins.live/uploads/bases/profile_base_cyber_neon.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-
-      // 3. Chat style (চ্যাট স্টাইল)
-      BagStoreItem(
-        id: 5,
-        name: 'Neon Pink Chat Bubble',
-        category: 'chat_style',
-        categoryName: 'Chat style',
-        priceCoins: 1200,
-        formattedPrice: '1,200 Gems',
-        badge: 'NEW',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/chat_bubble_neon_pink.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-      BagStoreItem(
-        id: 6,
-        name: 'Luxury Rose Gold Bubble',
-        category: 'chat_style',
-        categoryName: 'Chat style',
-        priceCoins: 2000,
-        formattedPrice: '2,000 Gems',
-        badge: 'VIP',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/chat_bubble_gold.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-
-      // 4. Profile card (প্রোফাইল কার্ড)
-      BagStoreItem(
-        id: 7,
-        name: 'Aurora Galaxy Card',
-        category: 'profile_card',
-        categoryName: 'Profile card',
-        priceCoins: 3500,
-        formattedPrice: '3,500 Gems',
-        badge: 'PREMIUM',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/profile_card_aurora_galaxy.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-      BagStoreItem(
-        id: 8,
-        name: 'Midnight Nebula Profile Card',
-        category: 'profile_card',
-        categoryName: 'Profile card',
-        priceCoins: 4000,
-        formattedPrice: '4,000 Gems',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/profile_card_nebula.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-
-      // 5. Entrance bubble (এন্ট্রান্স বাবল)
-      BagStoreItem(
-        id: 9,
-        name: 'Gold Crown Entrance Bubble',
-        category: 'entrance_bubble',
-        categoryName: 'Entrance bubble',
-        priceCoins: 5000,
-        formattedPrice: '5,000 Gems',
-        badge: 'ROYAL',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/entrance_bubble_gold_crown.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-      BagStoreItem(
-        id: 10,
-        name: 'Golden Crest Entrance Bubble',
-        category: 'entrance_bubble',
-        categoryName: 'Entrance bubble',
-        priceCoins: 4500,
-        formattedPrice: '4,500 Gems',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/entrance_bubble_gold.svg',
-        daysValid: 30,
-        durationText: '30 Days',
-      ),
-
-      // 6. Big entrance (বিগ এন্ট্রান্স)
-      BagStoreItem(
-        id: 11,
-        name: 'Luxury Supercar Big Entrance',
-        category: 'big_entrance',
-        categoryName: 'Big entrance',
-        priceCoins: 12000,
-        formattedPrice: '12,000 Gems',
-        badge: 'SUPERCAR',
-        imageUrl: 'https://chinchins.live/uploads/my_bag/big_entrance_sports_car.svg',
-        daysValid: 7,
-        durationText: '7 Days',
-      ),
-    ];
   }
 }

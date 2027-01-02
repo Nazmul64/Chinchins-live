@@ -80,9 +80,10 @@ class _MyBagScreenState extends State<MyBagScreen> {
     _loadWalletBalance();
     _loadInventory();
     _liveSyncSub = LiveSyncService.instance.onDomains(
-      {'bag_items', 'gifts', 'badges', 'wallet'},
+      {'bag_items', 'my_bag', 'global', 'gifts', 'badges', 'wallet'},
       () {
         if (!mounted) return;
+        BagApiService.clearCache();
         _loadWalletBalance();
         _loadInventory(forceRefresh: true);
       },
@@ -269,7 +270,14 @@ class _MyBagScreenState extends State<MyBagScreen> {
             initialCategory: _selectedCategory,
             myCoins: _myCoins,
             scrollController: scrollController,
-            onPurchaseSuccess: () {
+            onPurchaseSuccess: (purchasedCategory) {
+              BagApiService.clearCache();
+              if (mounted && purchasedCategory.isNotEmpty) {
+                setState(() {
+                  _selectedCategory = purchasedCategory;
+                  _selectedStatus = 'unused';
+                });
+              }
               _loadWalletBalance();
               _loadInventory(forceRefresh: true);
             },
@@ -927,12 +935,12 @@ class _MyBagScreenState extends State<MyBagScreen> {
   }
 }
 
-/// 🛍️ Bag Store Modal for purchasing & gifting items
+/// 🛍️ Bag Store Modal for purchasing & gifting items (100% Real-Time DB Synced)
 class _BagStoreModal extends StatefulWidget {
   final String initialCategory;
   final int myCoins;
   final ScrollController scrollController;
-  final VoidCallback onPurchaseSuccess;
+  final Function(String purchasedCategory) onPurchaseSuccess;
   final Function(BagStoreItem item) onGiftTap;
 
   const _BagStoreModal({
@@ -949,9 +957,11 @@ class _BagStoreModal extends StatefulWidget {
 
 class _BagStoreModalState extends State<_BagStoreModal> {
   late String _storeCategory;
+  String _sortBy = 'default';
   List<BagStoreItem> _catalog = [];
   bool _isLoading = true;
   int _coins = 0;
+  StreamSubscription<LiveSyncEvent>? _storeSyncSub;
 
   final List<Map<String, String>> _categories = const [
     {'slug': 'all', 'name': 'All'},
@@ -968,12 +978,32 @@ class _BagStoreModalState extends State<_BagStoreModal> {
     super.initState();
     _storeCategory = widget.initialCategory;
     _coins = widget.myCoins;
-    _loadCatalog();
+    _loadCatalog(forceRefresh: true);
+    // Real-time auto-sync: whenever Admin adds/edits/deletes a Bag Item, Store updates automatically without manual refresh
+    _storeSyncSub = LiveSyncService.instance.onDomains(
+      {'bag_items', 'my_bag', 'global', 'wallet'},
+      () {
+        if (!mounted) return;
+        BagApiService.clearCache();
+        _loadCatalog(forceRefresh: true, silent: true);
+      },
+      onUserChange: true,
+    );
   }
 
-  Future<void> _loadCatalog() async {
-    setState(() => _isLoading = true);
-    final items = await BagApiService.getStoreCatalog(category: _storeCategory);
+  @override
+  void dispose() {
+    _storeSyncSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadCatalog({bool forceRefresh = false, bool silent = false}) async {
+    if (!silent) setState(() => _isLoading = true);
+    final items = await BagApiService.getStoreCatalog(
+      category: _storeCategory,
+      sort: _sortBy,
+      forceRefresh: forceRefresh,
+    );
     if (mounted) {
       setState(() {
         _catalog = items;
@@ -1036,7 +1066,7 @@ class _BagStoreModalState extends State<_BagStoreModal> {
           _coins = (_coins - item.priceCoins).clamp(0, 99999999);
         }
       });
-      widget.onPurchaseSuccess();
+      widget.onPurchaseSuccess((res['category']?.toString() ?? item.category));
       Navigator.pop(context);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1126,7 +1156,7 @@ class _BagStoreModalState extends State<_BagStoreModal> {
                     onSelected: (selected) {
                       if (selected) {
                         setState(() => _storeCategory = c['slug']!);
-                        _loadCatalog();
+                        _loadCatalog(forceRefresh: true);
                       }
                     },
                   ),
