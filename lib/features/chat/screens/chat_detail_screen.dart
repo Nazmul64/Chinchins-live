@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -333,14 +335,22 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     }
     try {
       if (await _audioRecorder.hasPermission()) {
-        final tempDir = await getTemporaryDirectory();
-        final path = '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        _currentRecordingPath = path;
+        if (kIsWeb) {
+          _currentRecordingPath = '';
+          await _audioRecorder.start(
+            const RecordConfig(encoder: AudioEncoder.opus, sampleRate: 44100, bitRate: 64000),
+            path: '',
+          );
+        } else {
+          final tempDir = await getTemporaryDirectory();
+          final path = '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+          _currentRecordingPath = path;
 
-        await _audioRecorder.start(
-          const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 44100, bitRate: 128000),
-          path: path,
-        );
+          await _audioRecorder.start(
+            const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 44100, bitRate: 128000),
+            path: path,
+          );
+        }
 
         setState(() {
           _isRecording = true;
@@ -377,7 +387,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         _isRecording = false;
       });
 
-      if (path != null && File(path).existsSync()) {
+      final bool hasValidRecording = path != null && path.isNotEmpty && (kIsWeb || File(path).existsSync());
+      if (hasValidRecording) {
         final now = DateFormat('HH:mm').format(DateTime.now());
         final voiceMsg = ChatMessage(
           id: 'voice_${DateTime.now().millisecondsSinceEpoch}',
@@ -397,13 +408,25 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         });
         _scrollToBottom();
 
-        // Upload actual recorded audio file
-        final res = await ChatApiService.sendMessage(
-          receiverId: widget.thread.modelId,
-          voiceFile: File(path),
-          type: 'voice',
-          duration: duration,
-        );
+        // Upload actual recorded audio file (supports both Mobile File and Web Blob bytes via AJAX)
+        Map<String, dynamic> res;
+        if (kIsWeb) {
+          final blobRes = await http.get(Uri.parse(path));
+          res = await ChatApiService.sendMessage(
+            receiverId: widget.thread.modelId,
+            voiceBytes: blobRes.bodyBytes,
+            voiceFilename: 'voice_${DateTime.now().millisecondsSinceEpoch}.webm',
+            type: 'voice',
+            duration: duration,
+          );
+        } else {
+          res = await ChatApiService.sendMessage(
+            receiverId: widget.thread.modelId,
+            voiceFile: File(path),
+            type: 'voice',
+            duration: duration,
+          );
+        }
 
         if (!mounted) return;
 

@@ -18,6 +18,7 @@ import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/widgets/cached_image_loader.dart';
+import '../../../core/widgets/host_ended_room_screen.dart';
 import '../../../core/widgets/gift_player_bridge.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
 import '../../auth/services/auth_api_service.dart';
@@ -2253,26 +2254,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
     PiPCallOverlay.hideMiniWindow();
     unawaited(_destroyEngines());
 
-    final messenger = ScaffoldMessenger.maybeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final nav = Navigator.of(context);
-      if (nav.canPop()) {
-        nav.pop({
-          'ended': true,
-          'live_id': endedId,
-          'channel_name': endedChannel,
-          'host_id': widget.host.id,
-        });
-      }
-      messenger?.hideCurrentSnackBar();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: const Color(0xFF1E1435),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
+      HostEndedRoomScreen.showAndRedirectHome(
+        context,
+        title: message.isNotEmpty ? message : 'Live Stream Ended',
+        hostName: widget.host.name,
+        hostAvatar: widget.host.avatarUrl,
       );
     });
   }

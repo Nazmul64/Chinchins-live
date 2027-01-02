@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_colors.dart';
@@ -28,7 +29,7 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
   final ImagePicker _picker = ImagePicker();
 
   // Profile data
-  bool _isLoading = true;
+  bool _isLoading = false;
   bool _isSaving = false;
   String? _uploadingSection; // 'avatar', 'cover', 'gallery'
 
@@ -103,55 +104,59 @@ class _EditProfileMediaScreenState extends State<EditProfileMediaScreen> {
     super.dispose();
   }
 
+  void _applyProfileToControllers(ModelProfile profile) {
+    _nicknameController.text = profile.name;
+    _introController.text = profile.intro;
+    _ageController.text = profile.age.toString();
+    _cityController.text = profile.city ?? '';
+    _videoCallRateController.text = profile.pricePerMin.toString();
+    _selectedGender = (profile.gender ?? 'female').toLowerCase();
+    _selectedCountry = profile.location;
+    _isOnline = profile.isOnline;
+
+    if (profile.tags.isNotEmpty) {
+      _selectedTags = List<String>.from(profile.tags);
+    }
+    if (profile.languages.isNotEmpty) {
+      _selectedLanguages = List<String>.from(profile.languages);
+    }
+
+    _avatarUrl = profile.avatarUrl;
+    _coverUrl = profile.coverPhotoUrl;
+    _galleryUrls = List<String>.from(profile.galleryUrls);
+    _selectedRelationshipGoalId = profile.relationshipGoalId;
+  }
+
   Future<void> _loadInitialData() async {
-    setState(() => _isLoading = true);
-
+    // 1. Instant 0ms synchronous populate from initialProfile or local RAM user (zero spinner!)
     ModelProfile? profile = widget.initialProfile;
-
     if (profile == null) {
-      final savedUser = await AuthApiService.getSavedUser();
-      if (savedUser != null) {
-        profile = ModelProfile.fromJson(savedUser);
+      final syncUser = AuthApiService.getSavedUserSync();
+      if (syncUser != null) {
+        profile = ModelProfile.fromJson(syncUser);
       }
     }
-
-    final freshProfile = await ProfileApiService.getMyProfile();
-    if (freshProfile != null) {
-      profile = freshProfile;
-    }
-
     if (profile != null) {
-      _nicknameController.text = profile.name;
-      _introController.text = profile.intro;
-      _ageController.text = profile.age.toString();
-      _cityController.text = profile.city ?? '';
-      _videoCallRateController.text = profile.pricePerMin.toString();
-      _selectedGender = (profile.gender ?? 'female').toLowerCase();
-      _selectedCountry = profile.location;
-      _isOnline = profile.isOnline;
-
-      if (profile.tags.isNotEmpty) {
-        _selectedTags = List<String>.from(profile.tags);
-      }
-      if (profile.languages.isNotEmpty) {
-        _selectedLanguages = List<String>.from(profile.languages);
-      }
-
-      _avatarUrl = profile.avatarUrl;
-      _coverUrl = profile.coverPhotoUrl;
-      _galleryUrls = List<String>.from(profile.galleryUrls);
-      _selectedRelationshipGoalId = profile.relationshipGoalId;
+      _applyProfileToControllers(profile);
     } else {
       _ageController.text = '22';
       _videoCallRateController.text = '1800';
       _introController.text = 'Hello! Welcome to my live profile ❤️';
     }
 
-    _relationshipGoals = await ProfileApiService.getRelationshipGoals();
-
-    if (mounted) {
-      setState(() => _isLoading = false);
-    }
+    // 2. Non-blocking parallel AJAX refresh in background (never blocks opening the screen!)
+    unawaited(Future.wait([
+      ProfileApiService.getMyProfile().then((fresh) {
+        if (fresh != null && mounted) {
+          setState(() => _applyProfileToControllers(fresh));
+        }
+      }).catchError((_) {}),
+      ProfileApiService.getRelationshipGoals().then((goals) {
+        if (mounted && goals.isNotEmpty) {
+          setState(() => _relationshipGoals = goals);
+        }
+      }).catchError((_) {}),
+    ]));
   }
 
   // --- Avatar Photo Actions ---

@@ -147,6 +147,8 @@ class ChatApiService {
     String? message,
     String type = 'text',
     File? voiceFile,
+    Uint8List? voiceBytes,
+    String? voiceFilename,
     File? imageFile,
     int? duration,
   }) async {
@@ -163,7 +165,7 @@ class ChatApiService {
       final uri = Uri.parse(ApiConstants.chatSendMessage);
 
       // If sending file (Voice or Image) -> multipart
-      if (voiceFile != null || imageFile != null) {
+      if (voiceFile != null || (voiceBytes != null && voiceBytes.isNotEmpty) || imageFile != null) {
         var request = http.MultipartRequest('POST', uri);
         request.headers.addAll(headers);
         request.fields['receiver_id'] = receiverId.toString();
@@ -174,7 +176,7 @@ class ChatApiService {
         }
         if (message != null && message.isNotEmpty) {
           request.fields['message'] = message;
-        } else if (voiceFile != null) {
+        } else if (voiceFile != null || (voiceBytes != null && voiceBytes.isNotEmpty)) {
           request.fields['message'] = '[Voice Note]';
         } else if (imageFile != null) {
           request.fields['message'] = 'Photo';
@@ -184,7 +186,13 @@ class ChatApiService {
           request.fields['duration'] = duration.toString();
         }
 
-        if (voiceFile != null && voiceFile.existsSync()) {
+        if (voiceBytes != null && voiceBytes.isNotEmpty) {
+          request.files.add(http.MultipartFile.fromBytes(
+            'voice_file',
+            voiceBytes,
+            filename: voiceFilename ?? 'voice_${DateTime.now().millisecondsSinceEpoch}.webm',
+          ));
+        } else if (voiceFile != null && voiceFile.existsSync()) {
           request.files.add(await http.MultipartFile.fromPath('voice_file', voiceFile.path));
         }
         if (imageFile != null && imageFile.existsSync()) {
@@ -199,7 +207,13 @@ class ChatApiService {
           final fbRequest = http.MultipartRequest('POST', Uri.parse(ApiConstants.messageSend));
           fbRequest.headers.addAll(headers);
           fbRequest.fields.addAll(request.fields);
-          if (voiceFile != null && voiceFile.existsSync()) {
+          if (voiceBytes != null && voiceBytes.isNotEmpty) {
+            fbRequest.files.add(http.MultipartFile.fromBytes(
+              'voice_file',
+              voiceBytes,
+              filename: voiceFilename ?? 'voice_${DateTime.now().millisecondsSinceEpoch}.webm',
+            ));
+          } else if (voiceFile != null && voiceFile.existsSync()) {
             fbRequest.files.add(await http.MultipartFile.fromPath('voice_file', voiceFile.path));
           }
           if (imageFile != null && imageFile.existsSync()) {

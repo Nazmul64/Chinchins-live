@@ -94,7 +94,11 @@ class RoomSeat {
         ? userData!['level'] as int
         : (int.tryParse(userData?['level']?.toString() ?? json['level']?.toString() ?? '1') ?? 1);
 
-    final parsedFrame = userData?['profile_base_frame']?.toString() ??
+    final parsedFrame = userData?['svip_frame_url']?.toString() ??
+        userData?['avatar_frame_url']?.toString() ??
+        json['svip_frame_url']?.toString() ??
+        json['avatar_frame_url']?.toString() ??
+        userData?['profile_base_frame']?.toString() ??
         userData?['frame_svg_url']?.toString() ??
         userData?['base_frame_image']?.toString() ??
         json['profile_base_frame']?.toString() ??

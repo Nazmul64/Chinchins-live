@@ -43,10 +43,13 @@ class SocialFeedScreen extends StatefulWidget {
 }
 
 class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerProviderStateMixin {
+  static List<Map<String, dynamic>> _cachedPosts = [];
+  static List<Map<String, dynamic>> _cachedShorts = [];
+
   late final TabController _tabController;
   List<Map<String, dynamic>> _posts = [];
   List<Map<String, dynamic>> _shorts = [];
-  bool _loading = true;
+  bool _loading = false;
   bool _uploading = false;
   int? _openReactionPickerPostId;
   final Set<int> _savedPostIds = {};
@@ -54,6 +57,11 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
+    // Instant 0ms render from in-memory SWR cache (no 4-5s loading spinner!)
+    _posts = List<Map<String, dynamic>>.from(_cachedPosts);
+    _shorts = List<Map<String, dynamic>>.from(_cachedShorts);
+    _loading = _posts.isEmpty && _shorts.isEmpty;
+
     _tabController = TabController(
       length: 2,
       vsync: this,
@@ -86,12 +94,16 @@ class _SocialFeedScreenState extends State<SocialFeedScreen> with SingleTickerPr
   }
 
   Future<void> _loadFeeds() async {
-    setState(() => _loading = true);
+    if (_posts.isEmpty && _shorts.isEmpty && mounted) {
+      setState(() => _loading = true);
+    }
     final res = await Future.wait([
       PlatformEngagementApiService.getSocialFeed(type: 'post'),
       PlatformEngagementApiService.getSocialFeed(type: 'short'),
     ]);
     if (!mounted) return;
+    _cachedPosts = res[0];
+    _cachedShorts = res[1];
     setState(() {
       _posts = res[0];
       _shorts = res[1];

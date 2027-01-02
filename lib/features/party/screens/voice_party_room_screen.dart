@@ -6,11 +6,13 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/models/group_room.dart';
 import '../../../core/models/live_gift_event.dart';
+import '../../../core/services/live_sync_service.dart';
 import '../../../core/services/party_room_api_service.dart';
 import '../../../core/services/platform_engagement_api_service.dart';
 import '../../../core/services/live_gift_reverb_service.dart';
 import '../../../core/services/realtime_ajax_service.dart';
 import '../../../core/services/signaling_service.dart';
+import '../../../core/widgets/host_ended_room_screen.dart';
 import '../../../core/widgets/live_gift_animation_overlay.dart';
 import '../../../core/widgets/cached_image_loader.dart';
 import '../../../core/widgets/safety_report_sheet.dart';
@@ -168,10 +170,16 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
     }
 
     if (!_isHost && data['is_ended'] == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Voice chat room has ended.'), duration: Duration(seconds: 2)),
+      _roomClosedOrLeft = true;
+      _pollingTimer?.cancel();
+      PartyRoomApiService.removeCachedPartyRoom(widget.room.id);
+      unawaited(_room?.disconnect() ?? Future.value());
+      HostEndedRoomScreen.showAndRedirectHome(
+        context,
+        title: 'Party Room Ended',
+        hostName: _currentRoom.hostName.isNotEmpty ? _currentRoom.hostName : 'Host',
+        hostAvatar: _currentRoom.hostAvatar,
       );
-      Navigator.of(context).maybePop();
     }
   }
 
@@ -190,16 +198,47 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
       _seats.add(RoomSeat(seatIndex: _seats.length));
     }
 
-    // Ensure Host is on Seat 0 (Seat #1)
+    // Ensure Host is on Seat 0 (Seat #1) with SVIP / Avatar Frame if equipped
+    final liveUser = LiveSyncService.instance.latestUser;
+    final savedUserSync = AuthApiService.getSavedUserSync();
+    final hostSvipFrame = (liveUser?['svip_frame_url']?.toString().isNotEmpty == true)
+        ? liveUser!['svip_frame_url'].toString()
+        : ((savedUserSync?['svip_frame_url']?.toString().isNotEmpty == true)
+            ? savedUserSync!['svip_frame_url'].toString()
+            : ((savedUserSync?['avatar_frame_url']?.toString().isNotEmpty == true)
+                ? savedUserSync!['avatar_frame_url'].toString()
+                : null));
+    final bool isMeHostInit = (savedUserSync?['id']?.toString() == widget.room.hostId);
+
     if (_seats.isNotEmpty && _seats[0].isEmpty) {
       _seats[0] = RoomSeat(
         seatIndex: 0,
         userId: widget.room.hostId,
         userName: widget.room.hostName.isNotEmpty ? widget.room.hostName : 'Host',
         userAvatar: widget.room.hostAvatar,
+        frameSvgUrl: isMeHostInit ? (hostSvipFrame ?? LevelBasesApiService.getFrameUrlForLevel(_myLevel)) : null,
         isHost: true,
         status: 'occupied',
         role: 'host',
+      );
+    } else if (_seats.isNotEmpty && isMeHostInit && hostSvipFrame != null && hostSvipFrame.isNotEmpty) {
+      final s0 = _seats[0];
+      _seats[0] = RoomSeat(
+        seatIndex: s0.seatIndex,
+        userId: s0.userId,
+        accountId: s0.accountId,
+        userName: s0.userName,
+        userAvatar: s0.userAvatar,
+        frameSvgUrl: hostSvipFrame,
+        isHost: true,
+        isMuted: s0.isMuted,
+        isVideoMuted: s0.isVideoMuted,
+        isSpeaking: s0.isSpeaking,
+        level: s0.level,
+        isVerified: s0.isVerified,
+        coinsReceived: s0.coinsReceived,
+        status: s0.status,
+        role: s0.role,
       );
     }
 
@@ -812,7 +851,11 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
               userId: _myUserId ?? '1',
               userName: _myUserName ?? 'You',
               userAvatar: _myUserAvatar,
-              frameSvgUrl: LevelBasesApiService.getFrameUrlForLevel(_myLevel),
+              frameSvgUrl: (LiveSyncService.instance.latestUser?['svip_frame_url']?.toString().isNotEmpty == true)
+                  ? LiveSyncService.instance.latestUser!['svip_frame_url'].toString()
+                  : ((AuthApiService.getSavedUserSync()?['svip_frame_url']?.toString().isNotEmpty == true)
+                      ? AuthApiService.getSavedUserSync()!['svip_frame_url'].toString()
+                      : LevelBasesApiService.getFrameUrlForLevel(_myLevel)),
               isSpeaking: false,
               isMuted: false,
               status: 'occupied',
@@ -1696,14 +1739,19 @@ class _VoicePartyRoomScreenState extends State<VoicePartyRoomScreen>
       if (confirmEnd != true || !mounted) return;
 
       _roomClosedOrLeft = true;
+      _pollingTimer?.cancel();
       PartyRoomApiService.removeCachedPartyRoom(widget.room.id);
-      await PartyRoomApiService.endRoom(widget.room.id);
+      // Instant 0ms AJAX room termination without blocking Host UI!
+      unawaited(PartyRoomApiService.endRoom(widget.room.id));
+      unawaited(_room?.disconnect() ?? Future.value());
       if (mounted) {
         Navigator.pop(context, {'ended': true, 'room_id': widget.room.id});
       }
     } else {
       _roomClosedOrLeft = true;
-      await PartyRoomApiService.leaveRoom(widget.room.id);
+      _pollingTimer?.cancel();
+      unawaited(PartyRoomApiService.leaveRoom(widget.room.id));
+      unawaited(_room?.disconnect() ?? Future.value());
       if (mounted) {
         Navigator.pop(context, {'left': true, 'room_id': widget.room.id});
       }
