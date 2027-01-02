@@ -1093,9 +1093,22 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
           if (topUid != null && topUid > 0) _myUid = topUid;
         }
       } else {
-        // 2. Audience joins live broadcast
+        // 2. Audience joins live broadcast: run joinLiveStream + RTC token fetch IN PARALLEL for instant AJAX join!
         final targetStreamId = _activeLiveId ?? widget.channelName ?? widget.host.id;
-        final joinData = await LiveStreamingApiService.joinLiveStream(liveStreamId: targetStreamId);
+        final prefetchedRoomName = _activeChannelName.isNotEmpty
+            ? _activeChannelName
+            : (widget.channelName ?? widget.host.id.toString());
+
+        final parallelResults = await Future.wait([
+          LiveStreamingApiService.joinLiveStream(liveStreamId: targetStreamId),
+          LiveStreamingApiService.generateLiveKitToken(
+            roomName: prefetchedRoomName,
+            role: 'viewer',
+          ).catchError((_) => null),
+        ]);
+        final joinData = parallelResults[0];
+        final prefetchedTokenRes = parallelResults[1];
+
         if (joinData == null || joinData['ended'] == true || joinData['status'] == false) {
           _autoExitEndedStream(
             message: joinData?['message']?.toString() ?? 'This live stream has already ended.',
@@ -1111,9 +1124,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
         liveKitToken = joinData['livekit_token']?.toString() ??
             joinData['token']?.toString() ??
             joinData['session']?['livekit']?['token']?.toString() ??
+            prefetchedTokenRes?['token']?.toString() ??
             '';
         liveKitUrl = joinData['livekit_url']?.toString() ??
             joinData['session']?['livekit']?['url']?.toString() ??
+            prefetchedTokenRes?['url']?.toString() ??
             liveKitUrl;
 
         final agoraData = joinData['session']?['agora'] ?? joinData['agora'] ?? joinData['engine_credentials'];
@@ -1128,11 +1143,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> with TickerProviderStat
                   ? agoraData['uid']
                   : (int.tryParse('${agoraData['agora_uid'] ?? agoraData['uid'] ?? ''}') ?? _myUid));
         }
-        final topJoinAppId = (joinData['agora_app_id'] ?? joinData['app_id'])?.toString().trim() ?? '';
-        if (topJoinAppId.isNotEmpty) agoraAppId = topJoinAppId;
-        final topJoinAgoraTok = (joinData['agora_token'] ?? joinData['rtc_token'])?.toString().trim() ?? '';
-        if (topJoinAgoraTok.isNotEmpty) agoraToken = topJoinAgoraTok;
-        final topJoinUid = int.tryParse('${joinData['agora_uid'] ?? joinData['uid'] ?? ''}');
+        final topJoinAppId = (joinData['agora_app_id'] ?? joinData['app_id'] ?? prefetchedTokenRes?['agora_app_id'] ?? prefetchedTokenRes?['app_id'])?.toString().trim() ?? '';
+        if (topJoinAppId.isNotEmpty && agoraAppId.isEmpty) agoraAppId = topJoinAppId;
+        final topJoinAgoraTok = (joinData['agora_token'] ?? joinData['rtc_token'] ?? prefetchedTokenRes?['agora_token'] ?? prefetchedTokenRes?['rtc_token'])?.toString().trim() ?? '';
+        if (topJoinAgoraTok.isNotEmpty && agoraToken.isEmpty) agoraToken = topJoinAgoraTok;
+        final topJoinUid = int.tryParse('${joinData['agora_uid'] ?? joinData['uid'] ?? prefetchedTokenRes?['uid'] ?? ''}');
         if (topJoinUid != null && topJoinUid > 0) _myUid = topJoinUid;
       }
 

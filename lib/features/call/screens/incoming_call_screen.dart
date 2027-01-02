@@ -241,20 +241,21 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
         ? rawCallId
         : int.tryParse(rawCallId?.toString() ?? '');
 
-    debugPrint('[IncomingCallScreen] ?? Green Accept Button Tapped! CallId: $effectiveCallId');
+    debugPrint('[IncomingCallScreen] Green Accept Button Tapped! CallId: $effectiveCallId');
 
     Map<String, dynamic>? acceptData;
     if (effectiveCallId != null && effectiveCallId > 0) {
-      // Explicitly notify both /api/call/accept/{id} (VideoCallRequest) and legacy /api/call/accept
+      // Fire both accept endpoints in parallel with a 650ms max handoff so camera opens instantly via AJAX!
       try {
-        final reqAccept = await RandomDiscoveryApiService.acceptCallRequest(effectiveCallId);
-        acceptData = (reqAccept != null && reqAccept['status'] == true)
-            ? reqAccept
-            : await CallApiService.acceptCall(
-                callId: effectiveCallId,
-                channelName: widget.channelName,
-              );
-        debugPrint('[IncomingCallScreen] acceptCall response: $acceptData');
+        final primaryAccept = CallApiService.acceptCall(
+          callId: effectiveCallId,
+          channelName: widget.channelName,
+        );
+        unawaited(RandomDiscoveryApiService.acceptCallRequest(effectiveCallId).catchError((_) => null));
+        acceptData = await primaryAccept.timeout(
+          const Duration(milliseconds: 650),
+          onTimeout: () => widget.initialSessionData,
+        );
       } catch (e) {
         debugPrint('[IncomingCallScreen] acceptCall error: $e');
       }

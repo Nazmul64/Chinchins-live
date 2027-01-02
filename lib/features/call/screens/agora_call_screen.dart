@@ -726,6 +726,10 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
           );
           await _engine!.startPreview();
           cameraReady = true;
+          // Show local camera preview IMMEDIATELY without waiting for cloud joinChannel handshake!
+          if (mounted && !_localUserJoined) {
+            setState(() => _localUserJoined = true);
+          }
         } catch (camErr) {
           debugPrint('[AgoraCallScreen] Camera preview skipped (no camera available): $camErr');
         }
