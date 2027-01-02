@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import '../../../core/models/bag_item.dart';
 import '../../../core/services/live_sync_service.dart';
 import '../../../core/widgets/cached_image_loader.dart';
@@ -817,15 +819,15 @@ class _MyBagScreenState extends State<MyBagScreen> {
               ),
               const SizedBox(height: 4),
 
-              // Item Dynamic Image / Clean SVG
+              // Item Dynamic Media (Video / Audio / SVG / Image)
               Expanded(
                 child: Center(
                   child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                      ? CachedImageLoader(
-                          imageUrl: item.imageUrl!,
-                          width: 72,
-                          height: 72,
-                          fit: BoxFit.contain,
+                      ? _BagMediaPreview(
+                          url: item.imageUrl!,
+                          width: 76,
+                          height: 76,
+                          fallbackIcon: _getCategoryFallbackIcon(item.category),
                         )
                       : Icon(
                           _getCategoryFallbackIcon(item.category),
@@ -1220,15 +1222,14 @@ class _BagStoreModalState extends State<_BagStoreModal> {
                                 ),
                                 const SizedBox(height: 4),
 
-                                // SVG Graphic
+                                // Video / Audio / SVG / Image Graphic
                                 Expanded(
                                   child: Center(
                                     child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                                        ? CachedImageLoader(
-                                            imageUrl: item.imageUrl!,
-                                            width: 68,
-                                            height: 68,
-                                            fit: BoxFit.contain,
+                                        ? _BagMediaPreview(
+                                            url: item.imageUrl!,
+                                            width: 74,
+                                            height: 74,
                                           )
                                         : const Icon(Icons.stars_rounded, color: Color(0xFFFFD54F), size: 44),
                                   ),
@@ -1443,7 +1444,7 @@ class _GiftBagItemDialogState extends State<GiftBagItemDialog> {
               child: Row(
                 children: [
                   if (widget.imageUrl != null && widget.imageUrl!.isNotEmpty)
-                    CachedImageLoader(imageUrl: widget.imageUrl!, width: 36, height: 36, fit: BoxFit.contain)
+                    _BagMediaPreview(url: widget.imageUrl!, width: 38, height: 38)
                   else
                     const Icon(Icons.backpack_rounded, color: Color(0xFFFFD54F), size: 32),
                   const SizedBox(width: 10),
@@ -1583,6 +1584,166 @@ class _GiftBagItemDialogState extends State<GiftBagItemDialog> {
               : const Text('Send Gift 🎁', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
         ),
       ],
+    );
+  }
+}
+
+/// 🎬 Universal My Bag Media Preview (MP4/WebM Video, MP3 Audio, SVG, PNG, JPG, GIF)
+class _BagMediaPreview extends StatefulWidget {
+  final String url;
+  final double width;
+  final double height;
+  final IconData fallbackIcon;
+
+  const _BagMediaPreview({
+    required this.url,
+    required this.width,
+    required this.height,
+    this.fallbackIcon = Icons.stars_rounded,
+  });
+
+  @override
+  State<_BagMediaPreview> createState() => _BagMediaPreviewState();
+}
+
+class _BagMediaPreviewState extends State<_BagMediaPreview> {
+  WebViewController? _videoController;
+
+  bool get _isVideo {
+    final clean = widget.url.split('?').first.toLowerCase();
+    return clean.endsWith('.mp4') ||
+        clean.endsWith('.webm') ||
+        clean.endsWith('.mov') ||
+        clean.endsWith('.m4v');
+  }
+
+  bool get _isAudio {
+    final clean = widget.url.split('?').first.toLowerCase();
+    return clean.endsWith('.mp3') ||
+        clean.endsWith('.wav') ||
+        clean.endsWith('.ogg') ||
+        clean.endsWith('.m4a') ||
+        clean.endsWith('.aac');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _initVideoIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BagMediaPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _videoController = null;
+      _initVideoIfNeeded();
+    }
+  }
+
+  void _initVideoIfNeeded() {
+    if (!_isVideo || kIsWeb) return;
+    final resolved = CachedImageLoader.normalize(widget.url);
+    if (resolved.isEmpty) return;
+
+    final safeUrl = resolved.replaceAll('"', '&quot;');
+    final html = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  video { width:100%; height:100%; object-fit:cover; border-radius:10px; }
+</style>
+</head>
+<body>
+  <video src="$safeUrl" autoplay loop muted playsinline webkit-playsinline></video>
+</body>
+</html>
+''';
+
+    final ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..loadHtmlString(html);
+    _videoController = ctrl;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isVideo) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!kIsWeb && _videoController != null)
+                IgnorePointer(child: WebViewWidget(controller: _videoController!))
+              else
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF3A1C71), Color(0xFF8A3FFC)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFFFD54F), size: 34),
+                ),
+              Positioned(
+                bottom: 3,
+                right: 3,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'VIDEO',
+                    style: TextStyle(color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_isAudio) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          gradient: const LinearGradient(
+            colors: [Color(0xFF2B1B4D), Color(0xFF6A1B9A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          border: Border.all(color: const Color(0xFFFFD54F).withValues(alpha: 0.5)),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.music_note_rounded, color: Color(0xFFFFD54F), size: 28),
+            SizedBox(height: 2),
+            Text('MP3', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+    }
+
+    return CachedImageLoader(
+      imageUrl: widget.url,
+      width: widget.width,
+      height: widget.height,
+      fit: BoxFit.contain,
     );
   }
 }
